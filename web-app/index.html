@@ -417,6 +417,30 @@
 
                 <hr class="settings-divider">
 
+                <!-- Ask AI links -->
+                <div class="settings-section">
+                    <h4 class="settings-section-title" id="askAiLinksTitle">Ask AI links</h4>
+                    <div class="input-group">
+                        <label for="askAiClaudeUrl">Claude</label>
+                        <input type="url" id="askAiClaudeUrl" placeholder="https://claude.ai/new">
+                    </div>
+                    <div class="input-group">
+                        <label for="askAiMitacUrl">MiTAC GPT</label>
+                        <input type="url" id="askAiMitacUrl" placeholder="https://…">
+                    </div>
+                    <div class="input-group">
+                        <label for="askAiCopilotUrl">Copilot</label>
+                        <input type="url" id="askAiCopilotUrl" placeholder="https://m365.cloud.microsoft/chat">
+                    </div>
+                    <div class="input-group">
+                        <label for="claudeProjectUrlInput">Claude Project (for Save to Claude Project)</label>
+                        <input type="url" id="claudeProjectUrlInput" placeholder="https://claude.ai/project/…">
+                    </div>
+                    <p class="settings-hint" id="askAiLinksHint">Links must start with https://. Empty = the default.</p>
+                </div>
+
+                <hr class="settings-divider">
+
                 <!-- Integrations / Webhook -->
                 <div class="settings-section">
                     <h4 class="settings-section-title">Integrations</h4>
@@ -448,6 +472,19 @@
                 </div>
             </div>
 
+            <div class="ask-ai-bar" id="askAiBar">
+                <span class="ask-ai-title" id="askAiTitle">Ask AI About This Meeting</span>
+                <div class="ask-ai-buttons">
+                    <button class="btn btn-primary ask-ai-btn" id="btnAskClaude" onclick="askAi('claude')">Ask Claude</button>
+                    <button class="btn btn-secondary ask-ai-btn" id="btnAskMiTAC" onclick="askAi('mitac')">Ask MiTAC GPT</button>
+                    <button class="btn btn-secondary ask-ai-btn" id="btnAskCopilot" onclick="askAi('copilot')">Ask Copilot</button>
+                    <span class="ask-ai-sep" aria-hidden="true"></span>
+                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveClaude" onclick="saveToClaudeProject()" title="Download the meeting file + open your Claude Project">Save to Claude Project</button>
+                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveMiTAC" onclick="saveToMiTACGPT()" title="Download the meeting file + open MiTAC GPT">Send to MiTAC GPT</button>
+                </div>
+                <p class="ask-ai-hint" id="askAiHint">Ask: copies the whole meeting and opens that AI in a new tab. Press Ctrl+V, then type your question there. Save / Send: downloads the file, dated the meeting day. Change the links in Settings → Ask AI links.</p>
+            </div>
+
             <div class="tabs">
                 <button class="tab active" id="tabTranscript" onclick="showTab('transcript', this)">Transcript</button>
                 <button class="tab" id="tabSummary" onclick="showTab('summary', this)">Summary</button>
@@ -461,10 +498,6 @@
                         <button class="btn btn-small" onclick="copyToClipboard('transcript')">📋 Copy</button>
                         <button class="btn btn-small" onclick="downloadFile('transcript')">⬇️ Download</button>
                         <button class="btn btn-small btn-secondary" onclick="exportBilingualTranscript()" title="Export bilingual Markdown table">📄 Bilingual</button>
-                        <button class="btn btn-small btn-primary" id="btnSaveClaude" onclick="saveToClaudeProject()" title="Download transcript file + open Claude Project">↗ Save to Claude Project</button>
-                        <button class="btn btn-small btn-ghost" onclick="resetClaudeProjectUrl()" title="Change Claude Project URL">✏</button>
-                        <button class="btn btn-small btn-primary" id="btnSaveMiTAC" onclick="saveToMiTACGPT()" title="Download transcript file + open MiTAC GPT">↗ Save to MiTAC GPT</button>
-                        <button class="btn btn-small btn-ghost" onclick="resetMiTACGptUrl()" title="Change MiTAC GPT URL">✏</button>
                     </div>
                 </div>
                 <div class="missing-audio-banner" id="missingAudioBanner" style="display:none">
@@ -628,32 +661,32 @@
     </div>
     </main>
 
-    <script src="js/lib/zh-fold.js?v=9.14.0" defer></script>
-    <script src="js/lib/mt-lib.js?v=9.14.0" defer></script>
-    <script src="js/lib/quota-lib.js?v=9.14.0" defer></script>
-    <script src="js/lib/audio-lib.js?v=9.14.0" defer></script>
+    <script src="js/lib/zh-fold.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/lib/mt-lib.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/lib/quota-lib.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/lib/audio-lib.js?v=9.15.0-dev.1" defer></script>
     <!-- Classic scripts, one shared global scope; ORDER MATTERS (tests/load-order.test.js). -->
-    <script src="js/core.js?v=9.14.0" defer></script>
-    <script src="js/scheduler.js?v=9.14.0" defer></script>
-    <script src="js/i18n-prompts.js?v=9.14.0" defer></script>
-    <script src="js/capture.js?v=9.14.0" defer></script>
-    <script src="js/local-whisper.js?v=9.14.0" defer></script>
-    <script src="js/meeting-audio.js?v=9.14.0" defer></script>
-    <script src="js/audio-store.js?v=9.14.0" defer></script>
-    <script src="js/db.js?v=9.14.0" defer></script>
-    <script src="js/translate.js?v=9.14.0" defer></script>
-    <script src="js/recording.js?v=9.14.0" defer></script>
-    <script src="js/summary.js?v=9.14.0" defer></script>
-    <script src="js/results.js?v=9.14.0" defer></script>
-    <script src="js/settings.js?v=9.14.0" defer></script>
-    <script src="js/overlay.js?v=9.14.0" defer></script>
-    <script src="js/exports.js?v=9.14.0" defer></script>
-    <script src="js/ui-helpers.js?v=9.14.0" defer></script>
-    <script src="js/knowledge.js?v=9.14.0" defer></script>
-    <script src="js/speakers-editing.js?v=9.14.0" defer></script>
-    <script src="js/history.js?v=9.14.0" defer></script>
-    <script src="js/chunk-queue.js?v=9.14.0" defer></script>
-    <script src="js/clean-pass.js?v=9.14.0" defer></script>
-    <script src="js/init.js?v=9.14.0" defer></script>
+    <script src="js/core.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/scheduler.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/i18n-prompts.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/capture.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/local-whisper.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/meeting-audio.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/audio-store.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/db.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/translate.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/recording.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/summary.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/results.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/settings.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/overlay.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/exports.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/ui-helpers.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/knowledge.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/speakers-editing.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/history.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/chunk-queue.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/clean-pass.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/init.js?v=9.15.0-dev.1" defer></script>
 </body>
 </html>

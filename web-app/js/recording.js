@@ -81,6 +81,7 @@ async function recoverDraft({ quiet = false } = {}) {
     if (timerEl) timerEl.textContent = formatTime(d.elapsedSeconds || 0);
     if (d.title && document.getElementById('meetingTitle')) document.getElementById('meetingTitle').value = d.title;
     document.getElementById('recoveryBanner').style.display = 'none';
+    meetingData.startedAt = Number.isFinite(d.startedAt) ? d.startedAt : null;   // dated when it started, not when recovered
     const saved = await saveCurrentMeeting({ silent: true });
     if (saved) { clearDraft(); cleanPassAfterSave(currentMeetingId); }
     updateSpeakersList();
@@ -519,6 +520,9 @@ async function _startRecordingImpl() {
         currentSegmentId = 0; currentMeetingId = null;
         for (const k in _lastAdded) _lastAdded[k] = { text: '', at: 0 };
         editHistory = [];   // undo must not reach into the previous meeting
+        // The previous meeting's results (and its Ask AI buttons) must not stay on screen during this one.
+        const _rs = document.getElementById('resultsSection');
+        if (_rs) _rs.style.display = 'none';
     }
     // Reset display mode to both so translation is always visible when recording starts
     setTranscriptDisplayMode('both');
@@ -534,6 +538,7 @@ async function _startRecordingImpl() {
     _speechStartedThisMeeting = false; _micLost = false;
     currentMeetingId = generateUUID();   // draft and saved meeting share one id -> recovery is idempotent
     _draftStartedAt = Date.now();
+    meetingData.startedAt = _draftStartedAt;
     clearDraft();
     startDraftHeartbeat();
     setAppState('recording');

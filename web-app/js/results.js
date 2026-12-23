@@ -141,17 +141,7 @@ function formatFinalTranscript() {
     return html;
 }
 
-function parseActionItem(item) {
-    if (typeof item !== 'string') item = typeof item === 'object' ? Object.entries(item).map(([k,v]) => `${k}: ${v}`).join(' — ') : String(item);
-    const taskMatch = item.match(/Task:\s*([^—\-]+?)(?:\s*[—\-]|$)/);
-    const ownerMatch = item.match(/Owner:\s*([^—\-]+?)(?:\s*[—\-]|$)/);
-    const deadlineMatch = item.match(/Deadline:\s*([^—\-\n]+)/);
-    return {
-        task: taskMatch ? taskMatch[1].trim() : item,
-        owner: ownerMatch ? ownerMatch[1].trim() : '',
-        deadline: deadlineMatch ? deadlineMatch[1].trim() : ''
-    };
-}
+function parseActionItem(item) { return MTLib.parseActionItem(item); }
 
 function toggleActionItem(i) {
     const el = document.getElementById('action-' + i);

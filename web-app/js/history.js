@@ -91,8 +91,15 @@ async function loadMeetingFromHistory(id) {
             cleanTranscript: meeting.cleanTranscript || null,
             liveTranscript: meeting.transcript || [],
             transcriptView: 'live',
-            summarySource: meeting.summarySource || null
+            summarySource: meeting.summarySource || null,
+            startedAt: meeting.timestamp || null
         };
+        // Speaker names belong to the meeting (else the previous meeting's names show on this one).
+        speakers = (meeting.speakers && typeof meeting.speakers === 'object') ? { ...meeting.speakers } : {};
+        nextSpeakerNum = meeting.nextSpeakerNum || Object.keys(speakers).length + 1;
+        updateSpeakersList();
+        const _titleEl = document.getElementById('meetingTitle');
+        if (_titleEl) _titleEl.value = meeting.title || '';
         if (meeting.transcriptView === 'clean' && Array.isArray(meeting.cleanTranscript) && meeting.cleanTranscript.length) {
             meetingData.transcript = meeting.cleanTranscript;
             meetingData.transcriptView = 'clean';
@@ -114,13 +121,15 @@ async function saveCurrentMeeting({ silent = false, allowEmpty = false } = {}) {
     // Snapshot before any await: a concurrent meeting switch must not leak into this record.
     const snap = { ...meetingData };
     const snapMeetingId = currentMeetingId;
+    const snapSpeakers = { ...speakers }, snapNextSpeaker = nextSpeakerNum;
     const id = snapMeetingId || generateUUID();
     const duration = document.getElementById('timer').textContent;
-    let title = 'Meeting ' + new Date().toLocaleDateString();
+    let title = 'Meeting ' + new Date(snap.startedAt || Date.now()).toLocaleDateString();
     if (snap.summary && snap.summaryStatus !== 'failed') title = snap.summary.split('.')[0].slice(0, 60);
     else if (snap.fullTranscript) title = snap.fullTranscript.slice(0, 60);
 
-    let savedTimestamp = Date.now();
+    // A new record is dated when the meeting STARTED (not at Stop / recovery, which can be days later).
+    let savedTimestamp = Number.isFinite(snap.startedAt) ? snap.startedAt : Date.now();
     let titleEdited = false;
     let existing = null;
     if (snapMeetingId) {
@@ -143,7 +152,8 @@ async function saveCurrentMeeting({ silent = false, allowEmpty = false } = {}) {
         cleanPass: snap.cleanPass || existing?.cleanPass || null,
         cleanTranscript: snap.cleanTranscript || existing?.cleanTranscript || null,
         transcriptView: snap.transcriptView || 'live',
-        summarySource: snap.summarySource || existing?.summarySource || null
+        summarySource: snap.summarySource || existing?.summarySource || null,
+        speakers: snapSpeakers, nextSpeakerNum: snapNextSpeaker
     };
     try {
         await saveMeeting(meeting);
@@ -191,7 +201,7 @@ function filterMeetingHistory() {
 async function exportAllMeetings() {
     const meetings = await getAllMeetings();
     if (!meetings.length) { showToast('No meetings to export', 'warning'); return; }
-    downloadBlob(JSON.stringify(meetings, null, 2), 'meeting_notes_backup_' + new Date().toISOString().slice(0, 10) + '.json', 'application/json');
+    downloadBlob(JSON.stringify(meetings, null, 2), 'meeting_notes_backup_' + MTLib.localDateStr(Date.now()) + '.json', 'application/json');
     showToast('Exported ' + meetings.length + ' meetings', 'success');
 }
 
@@ -203,7 +213,7 @@ async function exportAllMeetingsCSV() {
         rows.push([
             m.id,
             m.title || '',
-            new Date(m.timestamp).toISOString(),
+            MTLib.localDateTimeStr(m.timestamp),
             m.duration || '',
             (m.summary || '').replace(/"/g, '""'),
             (m.keyPoints || []).join('; ').replace(/"/g, '""'),
@@ -214,7 +224,7 @@ async function exportAllMeetingsCSV() {
         ]);
     });
     const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');
-    downloadBlob(csv, 'meetings_' + new Date().toISOString().slice(0, 10) + '.csv', 'text/csv');
+    downloadBlob(csv, 'meetings_' + MTLib.localDateStr(Date.now()) + '.csv', 'text/csv');
     showToast('Exported CSV', 'success');
 }
 

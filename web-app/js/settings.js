@@ -95,6 +95,20 @@ function saveSettings() {
     appStorage.setItem('local_whisper_fallback', document.getElementById('localWhisperFallback')?.checked ? 'true' : 'false');
     appStorage.setItem('clean_pass_auto', document.getElementById('cleanPassAuto')?.checked ? 'true' : 'false');
 
+    // Ask AI links: https only (a javascript: link would run on this page through window.open).
+    const _badLinks = [];
+    [['askAiClaudeUrl', 'ask_ai_claude_url', 'https://'], ['askAiMitacUrl', 'mitac_gpt_url', 'https://'],
+     ['askAiCopilotUrl', 'ask_ai_copilot_url', 'https://'], ['claudeProjectUrlInput', 'claude_project_url', 'https://claude.ai']]
+        .forEach(([elId, key, mustStart]) => {
+            const el = document.getElementById(elId);
+            if (!el) return;
+            const v = el.value.trim();
+            if (!v) { appStorage.removeItem(key); return; }
+            if (MTLib.safeHttpsUrl(v) && v.startsWith(mustStart)) appStorage.setItem(key, v);
+            else _badLinks.push(mustStart);
+        });
+    if (_badLinks.length) showToast(t('askAiBadLink'), 'error');
+
     const webhookUrl = document.getElementById('webhookUrl')?.value?.trim() || '';
     if (webhookUrl) appStorage.setItem('webhook_url', webhookUrl);
     else appStorage.removeItem('webhook_url');
@@ -154,6 +168,11 @@ function loadSettings() {
 
     const webhookUrl = appStorage.getItem('webhook_url') || '';
     if (document.getElementById('webhookUrl')) document.getElementById('webhookUrl').value = webhookUrl;
+    [['askAiClaudeUrl', 'ask_ai_claude_url'], ['askAiMitacUrl', 'mitac_gpt_url'], ['askAiCopilotUrl', 'ask_ai_copilot_url'],
+     ['claudeProjectUrlInput', 'claude_project_url']].forEach(([elId, key]) => {
+        const el = document.getElementById(elId);
+        if (el) el.value = appStorage.getItem(key) || '';
+    });
 
     getKnowledgeBase();
     updateKBStats();

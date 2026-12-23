@@ -4,7 +4,16 @@ const UI_STRINGS = {
         headerTitle: 'Meeting Notes AI',
         tabTranscript: 'Transcript', tabSummary: 'Summary', tabActions: 'Action Items',
         labelSpeakingLang: 'Speaking Language', labelTranslateTo: 'Translate To',
-        btnSaveClaude: '↗ Save to Claude Project', btnSaveMiTAC: '↗ Save to MiTAC GPT',
+        btnSaveClaude: 'Save to Claude Project', btnSaveMiTAC: 'Send to MiTAC GPT',
+        askAiTitle: 'Ask AI About This Meeting', btnAskClaude: 'Ask Claude', btnAskMiTAC: 'Ask MiTAC GPT', btnAskCopilot: 'Ask Copilot',
+        askAiHint: 'Ask: copies the whole meeting and opens that AI in a new tab. Press Ctrl+V, then type your question there. Save / Send: downloads the file, dated the meeting day. Change the links in Settings → Ask AI links.',
+        askAiCopied: 'Copied. Paste it into {ai} (Ctrl+V) and ask your question.',
+        askAiCopiedShort: 'Copied a shortened version (too long for {ai}). Paste it (Ctrl+V) and ask; use Ask Claude or Ask MiTAC GPT for the whole meeting.',
+        askAiCopyFailed: 'Could not copy automatically. Copy the text below (Ctrl+C), then open {ai}.',
+        askAiOpen: 'Open {ai}', askAiBusy: 'Stop the recording first, then ask about the meeting.',
+        askAiEmpty: 'Nothing to send yet: this meeting has no transcript, summary or notes.',
+        askAiBadLink: 'A link was not saved: links must start with https:// (Claude Project: https://claude.ai).',
+        askAiLinksTitle: 'Ask AI links', askAiLinksHint: 'Links must start with https://. Empty = the default.',
         btnExportMarkdown: '📤 Export Markdown', btnGenerateEmail: '✉️ Follow-Up Email',
         stopBtnText: 'Stop & Process',
         recIdle: 'Start Recording', recDone: 'New Recording', recPause: 'Pause', recResume: 'Resume', recProcessing: 'Processing…',
@@ -95,7 +104,16 @@ const UI_STRINGS = {
         headerTitle: 'AI 會議記錄',
         tabTranscript: '逐字稿', tabSummary: '摘要', tabActions: '行動項目',
         labelSpeakingLang: '說話語言', labelTranslateTo: '翻譯至',
-        btnSaveClaude: '↗ 儲存至 Claude', btnSaveMiTAC: '↗ 儲存至 MiTAC GPT',
+        btnSaveClaude: '儲存至 Claude Project', btnSaveMiTAC: '傳送至 MiTAC GPT',
+        askAiTitle: '詢問 AI 這場會議', btnAskClaude: '問 Claude', btnAskMiTAC: '問 MiTAC GPT', btnAskCopilot: '問 Copilot',
+        askAiHint: '詢問：複製整場會議並在新分頁開啟該 AI。按 Ctrl+V 貼上，再輸入你的問題。儲存 / 傳送：下載檔案，日期為會議當天。連結可在 設定 → Ask AI 連結 修改。',
+        askAiCopied: '已複製。貼到 {ai}（Ctrl+V）後輸入問題。',
+        askAiCopiedShort: '已複製精簡版（對 {ai} 太長）。貼上（Ctrl+V）後提問；完整會議請用 問 Claude 或 問 MiTAC GPT。',
+        askAiCopyFailed: '無法自動複製。請複製下方文字（Ctrl+C），再開啟 {ai}。',
+        askAiOpen: '開啟 {ai}', askAiBusy: '請先停止錄音，再詢問這場會議。',
+        askAiEmpty: '目前沒有可傳送的內容：這場會議沒有逐字稿、摘要或筆記。',
+        askAiBadLink: '有連結未儲存：連結必須以 https:// 開頭（Claude Project：https://claude.ai）。',
+        askAiLinksTitle: 'Ask AI 連結', askAiLinksHint: '連結必須以 https:// 開頭。留空 = 預設值。',
         btnExportMarkdown: '📤 匯出 Markdown', btnGenerateEmail: '✉️ 後續追蹤信',
         stopBtnText: '停止並處理',
         recIdle: '開始錄音', recDone: '新錄音', recPause: '暫停', recResume: '繼續', recProcessing: '處理中…',
@@ -200,6 +218,7 @@ function applyUiLanguage(lang) {
     set('labelTranslateTo', s.labelTranslateTo);
     set('btnSaveClaude', s.btnSaveClaude);
     set('btnSaveMiTAC', s.btnSaveMiTAC);
+    ['askAiTitle', 'btnAskClaude', 'btnAskMiTAC', 'btnAskCopilot', 'askAiHint', 'askAiLinksTitle', 'askAiLinksHint'].forEach(id => set(id, s[id]));
     set('btnExportMarkdown', s.btnExportMarkdown);
     set('btnGenerateEmail', s.btnGenerateEmail);
     set('stopBtnText', s.stopBtnText);

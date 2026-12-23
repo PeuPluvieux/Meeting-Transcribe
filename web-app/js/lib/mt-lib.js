@@ -251,7 +251,102 @@
             .map(s => s.id);
     }
 
-    const api = { keyFingerprint, namespacedStorage, copyMainSettings, parseDurationMs, retryDelayMs, retryHintFromMessage, parseJsonLoose, groupForMerge, isRetryableGroq400, DRAFT_VERSION, buildDraft, isRecoverableDraft, insertSegmentSorted, rebuildFullTranscript,
+    // ==================== MEETING MARKDOWN (exports, Ask AI, AI Library) ====================
+    function _validDate(ts) {
+        const d = new Date(typeof ts === 'number' ? ts : NaN);
+        return isNaN(d.getTime()) ? new Date() : d;
+    }
+    const _p2 = n => String(n).padStart(2, '0');
+    // Local calendar date (toISOString() is UTC: a 07:30 Taipei meeting came out as the day before).
+    function localDateStr(ts) {
+        const d = _validDate(ts);
+        return d.getFullYear() + '-' + _p2(d.getMonth() + 1) + '-' + _p2(d.getDate());
+    }
+    function localDateTimeStr(ts) {
+        const d = _validDate(ts);
+        return localDateStr(d.getTime()) + ' ' + _p2(d.getHours()) + ':' + _p2(d.getMinutes());
+    }
+
+    function parseActionItem(item) {
+        if (typeof item !== 'string') item = (item && typeof item === 'object') ? Object.entries(item).map(([k, v]) => `${k}: ${v}`).join(' — ') : String(item);
+        const taskMatch = item.match(/Task:\s*([^—\-]+?)(?:\s*[—\-]|$)/);
+        const ownerMatch = item.match(/Owner:\s*([^—\-]+?)(?:\s*[—\-]|$)/);
+        const deadlineMatch = item.match(/Deadline:\s*([^—\-\n]+)/);
+        return {
+            task: taskMatch ? taskMatch[1].trim() : item,
+            owner: ownerMatch ? ownerMatch[1].trim() : '',
+            deadline: deadlineMatch ? deadlineMatch[1].trim() : ''
+        };
+    }
+
+    function _shownTranscript(r) {
+        if (r.transcriptView === 'clean' && Array.isArray(r.cleanTranscript) && r.cleanTranscript.length) return r.cleanTranscript;
+        return Array.isArray(r.transcript) ? r.transcript : [];
+    }
+    function _segLine(seg, speakers) {
+        const time = seg.timestamp || (Number.isFinite(seg.startSeconds)
+            ? _p2(Math.floor(seg.startSeconds / 60)) + ':' + _p2(Math.floor(seg.startSeconds % 60)) : '');
+        const name = seg.speaker && speakers && speakers[seg.speaker] && speakers[seg.speaker].name;
+        const text = String(seg.corrected || seg.original || '').replace(/\s*\n\s*/g, ' ');
+        return `[${time}] ${name ? name + ': ' : ''}${text}`;
+    }
+    function _list(title, items) {
+        return Array.isArray(items) && items.length ? `### ${title}\n\n${items.map(x => '- ' + x).join('\n')}\n\n` : '';
+    }
+    // Head = everything but the transcript; lines = transcript lines. Split so the Ask AI pack can trim.
+    function _meetingParts(r, { speakers } = {}) {
+        let head = `## ${r.title || 'Meeting'} · ${localDateTimeStr(r.timestamp)}${r.duration ? ' · ' + r.duration : ''}\n\n`;
+        if (r.summary && r.summaryStatus !== 'failed') head += `### Summary\n\n${String(r.summary).trim()}\n\n`;
+        head += _list('Key points', r.keyPoints);
+        head += _list('Key decisions', r.keyDecisions);
+        if (Array.isArray(r.actionItems) && r.actionItems.length) {
+            head += '### Action items\n\n' + r.actionItems.map((it, i) => {
+                const a = parseActionItem(it);
+                const done = Array.isArray(r.actionItemsChecked) && r.actionItemsChecked.includes(i) ? ' (done)' : '';
+                return `- ${a.task}${a.owner ? ' · Owner: ' + a.owner : ''}${a.deadline ? ' · Deadline: ' + a.deadline : ''}${done}`;
+            }).join('\n') + '\n\n';
+        }
+        head += _list('Next steps', r.nextSteps);
+        const notes = String(r.enhancedNotesText || r.notes || '').trim();
+        if (notes) head += `### My notes\n\n${notes}\n\n`;
+        if (Array.isArray(r.bookmarks) && r.bookmarks.length) {
+            head += '### Bookmarks\n\n' + r.bookmarks.map(b => `- 📌 [${b.ts || ''}]${b.label ? ' ' + b.label : ''}`).join('\n') + '\n\n';
+        }
+        const lines = _shownTranscript(r).filter(Boolean).map(s => _segLine(s, speakers));
+        return { head, lines };
+    }
+    function buildMeetingMarkdown(r, opts = {}) {
+        const { head, lines } = _meetingParts(r, opts);
+        return head + (lines.length ? '### Transcript\n\n' + lines.join('\n') + '\n' : '');
+    }
+
+    const ASK_AI_INSTRUCTION = 'Below is a meeting record. Answer my questions using only this record; quote the [mm:ss] time for each answer. If it isn\'t in the record, say so. Reply in the language I ask in.';
+    // { text, shortened }. With maxChars (Copilot's paste limit) the transcript is cut from the end.
+    function buildAskAiPack(r, { speakers, maxChars } = {}) {
+        const { head, lines } = _meetingParts(r, { speakers });
+        const top = ASK_AI_INSTRUCTION + '\n\n---\n\n' + head;
+        const full = top + (lines.length ? '### Transcript\n\n' + lines.join('\n') + '\n' : '');
+        if (!maxChars || full.length <= maxChars) return { text: full, shortened: false };
+        const note = `\n(Transcript shortened to fit: ${'{kept}'} of ${lines.length} lines. Use Ask Claude or Ask MiTAC GPT for the whole meeting.)\n`;
+        let budget = maxChars - top.length - '### Transcript\n\n'.length - note.length - 10;
+        const kept = [];
+        for (const l of lines) { if (l.length + 1 > budget) break; kept.push(l); budget -= l.length + 1; }
+        let text = top + (kept.length ? '### Transcript\n\n' + kept.join('\n') + '\n' : '') + note.replace('{kept}', String(kept.length));
+        if (text.length > maxChars) text = text.slice(0, maxChars);   // head alone too long: hard cut
+        return { text, shortened: true };
+    }
+
+    function meetingHasContent(r) {
+        return !!(r && ((Array.isArray(r.transcript) && r.transcript.length) || (r.summary && String(r.summary).trim()) || (r.notes && String(r.notes).trim())));
+    }
+
+    function safeHttpsUrl(s) {
+        const v = String(s || '').trim();
+        try { return new URL(v).protocol === 'https:' ? v : null; } catch (e) { return null; }
+    }
+
+    const api = { localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,
+        keyFingerprint, namespacedStorage, copyMainSettings, parseDurationMs, retryDelayMs, retryHintFromMessage, parseJsonLoose, groupForMerge, isRetryableGroq400, DRAFT_VERSION, buildDraft, isRecoverableDraft, insertSegmentSorted, rebuildFullTranscript,
         liveTranscriptOf, hasUserEdits, mapSpeakersByTime, audioRetention, cleanCoverage, liveEndSeconds,
         echoTokens, echoCoverage, ECHO_DEFAULTS, isEcho, findEchoes };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

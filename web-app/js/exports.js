@@ -7,8 +7,22 @@ function copyToClipboard(type) {
     navigator.clipboard.writeText(text).then(() => showToast('Copied!', 'success')).catch(() => showToast('Copy failed', 'error'));
 }
 
+// The meeting's own day (local time), not today and not UTC.
+function meetingDateStr() { return MTLib.localDateStr(meetingData.startedAt); }
+
+// Current meeting as a record for the Markdown builders. Title box first (History load fills it).
+function exportRecord() {
+    const timerText = document.getElementById('timer')?.textContent || '';
+    return { ...meetingData,
+        title: document.getElementById('meetingTitle')?.value?.trim()
+            || (meetingData.summary && meetingData.summaryStatus !== 'failed' ? meetingData.summary.split('.')[0].slice(0, 60) : '') || 'Meeting',
+        timestamp: meetingData.startedAt,
+        duration: meetingData.duration || (timerText && timerText !== '00:00' ? timerText : ''),
+        transcript: MTLib.liveTranscriptOf(meetingData) };
+}
+
 function downloadFile(type) {
-    const ts = new Date().toISOString().slice(0, 10);
+    const ts = meetingDateStr();
     let content, filename;
     if (type === 'transcript') { content = generateTranscriptMarkdown(); filename = `transcript_${ts}.md`; }
     else if (type === 'summary') { content = generateSummaryMarkdown(); filename = `summary_${ts}.md`; }
@@ -18,7 +32,7 @@ function downloadFile(type) {
 }
 
 function downloadAll() {
-    const ts = new Date().toISOString().slice(0, 10);
+    const ts = meetingDateStr();
     const content = `# Meeting Notes - ${ts}\n\n${generateSummaryMarkdown()}\n\n---\n\n${generateActionsMarkdown()}\n\n---\n\n${generateTranscriptMarkdown()}`;
     downloadBlob(content, `meeting_notes_${ts}.md`, 'text/markdown');
     showToast('Downloaded meeting notes', 'success');
@@ -27,14 +41,7 @@ function downloadAll() {
 // ==================== CLAUDE PROJECT EXPORT ====================
 
 function buildProjectTranscriptMd() {
-    const title = document.getElementById('meetingTitle')?.value?.trim() || 'Untitled Meeting';
-    const date = new Date().toISOString().slice(0, 10);
-    let md = `# ${title}\nDate: ${date}\n\n---\n\n`;
-    meetingData.transcript.forEach(seg => {
-        const text = seg.corrected || seg.original;
-        md += `[${seg.timestamp}] ${text}\n\n`;
-    });
-    return md;
+    return MTLib.buildMeetingMarkdown(exportRecord(), { speakers });
 }
 
 function saveToClaudeProject() {
@@ -50,7 +57,7 @@ function saveToClaudeProject() {
         appStorage.setItem('claude_project_url', url);
     }
     const title = (document.getElementById('meetingTitle')?.value?.trim() || 'Meeting').replace(/[\\/:*?"<>|]/g, '_');
-    const date = new Date().toISOString().slice(0, 10);
+    const date = meetingDateStr();
     const filename = `${title}_${date}.md`;
     downloadBlob(buildProjectTranscriptMd(), filename, 'text/markdown');
     window.open(url, '_blank');
@@ -69,16 +76,7 @@ function resetClaudeProjectUrl() {
 // ==================== MITAC GPT EXPORT ====================
 
 function buildMiTACTranscriptTxt() {
-    const title = document.getElementById('meetingTitle')?.value?.trim() || 'Untitled Meeting';
-    const date = new Date().toISOString().slice(0, 10);
-    let txt = `${title}\nDate: ${date}\n\n`;
-    meetingData.transcript.forEach(seg => {
-        const text = seg.corrected || seg.original;
-        txt += `[${seg.timestamp}] ${text}\n\n`;
-    });
-    if (meetingData.summary) txt += `\nSUMMARY\n${meetingData.summary}\n`;
-    if (meetingData.actionItems?.length) txt += `\nACTION ITEMS\n${meetingData.actionItems.map(a => `- ${a}`).join('\n')}\n`;
-    return txt;
+    return MTLib.buildMeetingMarkdown(exportRecord(), { speakers });
 }
 
 function saveToMiTACGPT() {
@@ -87,14 +85,14 @@ function saveToMiTACGPT() {
         url = window.prompt('Paste your MiTAC GPT URL (e.g. https://gpt.mitac.com/…):');
         if (!url) return;
         url = url.trim();
-        if (!url.startsWith('https://')) {
+        if (!MTLib.safeHttpsUrl(url)) {
             showToast('Invalid URL — must start with https://', 'error');
             return;
         }
         appStorage.setItem('mitac_gpt_url', url);
     }
     const title = (document.getElementById('meetingTitle')?.value?.trim() || 'Meeting').replace(/[\\/:*?"<>|]/g, '_');
-    const date = new Date().toISOString().slice(0, 10);
+    const date = meetingDateStr();
     const filename = `${title}_${date}.txt`;
     downloadBlob(buildMiTACTranscriptTxt(), filename, 'text/plain');
     window.open(url, '_blank');
@@ -105,9 +103,79 @@ function resetMiTACGptUrl() {
     const url = window.prompt('Paste your MiTAC GPT URL:', appStorage.getItem('mitac_gpt_url') || '');
     if (!url) return;
     const trimmed = url.trim();
-    if (!trimmed.startsWith('https://')) { showToast('Invalid URL — must start with https://', 'error'); return; }
+    if (!MTLib.safeHttpsUrl(trimmed)) { showToast('Invalid URL — must start with https://', 'error'); return; }
     appStorage.setItem('mitac_gpt_url', trimmed);
     showToast('MiTAC GPT URL updated!', 'success');
+}
+
+// ==================== ASK AI (our own AIs, copy + open, no API) ====================
+const ASK_AI_DEFAULTS = { claude: 'https://claude.ai/new', copilot: 'https://m365.cloud.microsoft/chat' };
+const ASK_AI_NAMES = { claude: 'Claude', mitac: 'MiTAC GPT', copilot: 'Copilot' };
+const COPILOT_MAX_CHARS = 14000;   // Copilot's chat box cuts long pastes (headroom: Windows turns \n into \r\n on paste); Claude and MiTAC GPT take the whole meeting
+let _askAiBusy = false;
+
+function askAiUrl(target) {
+    if (target === 'claude') return MTLib.safeHttpsUrl(appStorage.getItem('ask_ai_claude_url')) || ASK_AI_DEFAULTS.claude;
+    if (target === 'copilot') return MTLib.safeHttpsUrl(appStorage.getItem('ask_ai_copilot_url')) || ASK_AI_DEFAULTS.copilot;
+    return MTLib.safeHttpsUrl(appStorage.getItem('mitac_gpt_url'));
+}
+
+async function askAi(target) {
+    if (_askAiBusy) return;
+    if (['recording', 'paused', 'stopping', 'processing'].includes(appState)) { showToast(t('askAiBusy'), 'warning'); return; }
+    const rec = exportRecord();
+    if (!MTLib.meetingHasContent(rec)) { showToast(t('askAiEmpty'), 'warning'); return; }
+    let url = askAiUrl(target);
+    if (!url && target === 'mitac') {
+        const typed = window.prompt('Paste your MiTAC GPT URL (e.g. https://gpt.mitac.com/…):');
+        if (!typed) return;
+        url = MTLib.safeHttpsUrl(typed);
+        if (!url) { showToast('Invalid URL — must start with https://', 'error'); return; }
+        appStorage.setItem('mitac_gpt_url', url);
+    }
+    const pack = MTLib.buildAskAiPack(rec, { speakers, maxChars: target === 'copilot' ? COPILOT_MAX_CHARS : 0 });
+    const name = ASK_AI_NAMES[target] || target;
+    _askAiBusy = true;
+    try {
+        // Copy BEFORE opening the tab: once the new tab has focus, writeText fails ("Document is not focused").
+        await navigator.clipboard.writeText(pack.text);
+    } catch (e) {
+        _askAiBusy = false;
+        showAskAiFallback(pack.text, name, url);   // never open the AI with an old clipboard
+        return;
+    }
+    _askAiBusy = false;
+    window.open(url, '_blank', 'noopener');
+    const msg = (pack.shortened ? t('askAiCopiedShort') : t('askAiCopied')).replace('{ai}', name);
+    showToast(msg, pack.shortened ? 'warning' : 'success');
+}
+
+// Copy failed: show the pack so it can be copied by hand, and only then open the AI.
+function showAskAiFallback(text, name, url) {
+    const bar = document.getElementById('askAiBar');
+    if (!bar) return;
+    let box = document.getElementById('askAiFallback');
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'askAiFallback';
+        bar.appendChild(box);
+    }
+    box.textContent = '';
+    const p = document.createElement('p');
+    p.className = 'ask-ai-hint';
+    p.textContent = t('askAiCopyFailed').replace('{ai}', name);
+    const ta = document.createElement('textarea');
+    ta.className = 'ask-ai-fallback';
+    ta.readOnly = true;
+    ta.value = text;
+    const open = document.createElement('button');
+    open.className = 'btn btn-small btn-primary';
+    open.textContent = t('askAiOpen').replace('{ai}', name);
+    open.addEventListener('click', () => { window.open(url, '_blank', 'noopener'); box.remove(); });
+    box.append(p, ta, open);
+    ta.focus();
+    ta.select();
+    showToast(t('askAiCopyFailed').replace('{ai}', name), 'error');
 }
 
 // ==================== AUTO CLEANUP ====================
@@ -137,7 +205,7 @@ async function generateFollowUpEmail() {
     document.getElementById('emailDraftContent').value = '';
 
     const title = document.getElementById('meetingTitle')?.value || 'Meeting';
-    const date = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const date = new Date(meetingData.startedAt || Date.now()).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
     const summary = meetingData.summary || '';
     const decisions = meetingData.keyDecisions?.join('\n- ') || '';
     const actions = meetingData.actionItems?.join('\n- ') || '';
@@ -218,9 +286,9 @@ function openMailto() {
 }
 
 function exportMeetingMarkdown() {
-    const ts = new Date().toISOString().slice(0, 10);
+    const ts = meetingDateStr();
     const title = document.getElementById('meetingTitle')?.value || 'Meeting';
-    let md = `# ${title}\n\n**Date:** ${new Date().toLocaleDateString()}\n\n---\n\n`;
+    let md = `# ${title}\n\n**Date:** ${ts}\n\n---\n\n`;
     md += `## Summary\n\n${meetingData.summary || '(none)'}\n\n`;
     if (meetingData.keyDecisions?.length) {
         md += `## Key Decisions\n\n${meetingData.keyDecisions.map(d => `- ${d}`).join('\n')}\n\n`;
@@ -246,12 +314,12 @@ function exportMeetingMarkdown() {
 
 function exportBilingualTranscript() {
     if (!meetingData.transcript.length) { showToast('No transcript to export.', 'warning'); return; }
-    const ts = new Date().toISOString().slice(0, 10);
+    const ts = meetingDateStr();
     const title = document.getElementById('meetingTitle')?.value || 'Meeting';
     const hasAnyTranslation = meetingData.transcript.some(s => s.translated);
 
     let md = `# Bilingual Transcript — ${title}\n\n`;
-    md += `**Date:** ${new Date().toLocaleDateString()}\n\n---\n\n`;
+    md += `**Date:** ${ts}\n\n---\n\n`;
 
     if (hasAnyTranslation) {
         md += `| Time | Speaker | Original | Translation |\n`;
@@ -281,7 +349,7 @@ function exportBilingualTranscript() {
 }
 
 function generateTranscriptMarkdown() {
-    let md = '# Transcript\n\nDate: ' + new Date().toLocaleDateString() + '\n\n---\n\n';
+    let md = '# Transcript\n\nDate: ' + meetingDateStr() + '\n\n---\n\n';
     const bookmarks = (meetingData.bookmarks || []).slice().sort((a, b) => a.startSeconds - b.startSeconds);
     let bIdx = 0;
     meetingData.transcript.forEach(seg => {
