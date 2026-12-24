@@ -185,6 +185,7 @@ async function confirmDeleteMeeting(id) {
     try {
         await removeQueuedChunksForMeeting(id); // first: leftover audio would come back as an orphan meeting
         await deleteMeetingAudio(id);
+        if (typeof markLibraryRemoved === 'function') markLibraryRemoved(id);   // deleted by hand: out of the AI Library too
         await deleteMeeting(id);
         if (currentMeetingId === id) currentMeetingId = null;
         loadMeetingHistory();

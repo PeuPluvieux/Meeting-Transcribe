@@ -26,6 +26,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (_verEl) _verEl.textContent = 'v' + APP_VERSION + (IS_BETA ? ' (beta)' : '');
     loadMeetingTitle();
     loadSettings();
+    if (typeof initAiLibrary === 'function') initAiLibrary(); // async, non-blocking
     checkGroqModels(); // async, non-blocking; cached 24 h
     purgeOldQueuedChunks(); // async, non-blocking
     purgeOldAudio(); // async, non-blocking

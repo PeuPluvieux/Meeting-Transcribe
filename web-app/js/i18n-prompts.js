@@ -4,9 +4,15 @@ const UI_STRINGS = {
         headerTitle: 'Meeting Notes AI',
         tabTranscript: 'Transcript', tabSummary: 'Summary', tabActions: 'Action Items',
         labelSpeakingLang: 'Speaking Language', labelTranslateTo: 'Translate To',
-        btnSaveClaude: 'Save to Claude Project', btnSaveMiTAC: 'Send to MiTAC GPT',
+        btnSaveClaude: 'Keep in Claude Project', btnSaveMiTAC: 'Keep in MiTAC GPT',
+        libTitle: 'AI Library', libHelp: 'Writes every meeting into a folder you choose, one Markdown file per month. Point a Copilot Notebook at this OneDrive folder to ask across all meetings (free Copilot Chat reads up to 50 files, about 4 years of months).',
+        libArchiveHint: 'Meetings removed by auto-cleanup stay in the files. A meeting you delete from History is taken out.',
+        libChooseFolder: 'Choose folder…', libChangeFolder: 'Change folder…', libRebuildBtn: 'Rebuild all months', libNoFolderYet: 'No folder yet',
+        libPaused: 'AI Library paused: Chrome needs your OK again. Click "AI Library paused" at the top.', libChip: 'AI Library paused: click to reconnect',
+        libLastWritten: 'Last written {time} · {file}', libWriteFailed: 'Could not write the file ({reason}). Trying again shortly.',
+        libRebuilt: 'AI Library written.', libNothing: 'No meetings to write yet.', libNoFolder: 'Choose a folder first.', libChooseFailed: 'AI Library:',
         askAiTitle: 'Ask AI About This Meeting', btnAskClaude: 'Ask Claude', btnAskMiTAC: 'Ask MiTAC GPT', btnAskCopilot: 'Ask Copilot',
-        askAiHint: 'Ask: copies the whole meeting and opens that AI in a new tab. Press Ctrl+V, then type your question there. Save / Send: downloads the file, dated the meeting day. Change the links in Settings → Ask AI links.',
+        askAiHint: 'Ask: one quick question. Copies the whole meeting and opens a new chat; press Ctrl+V, then ask. Keep: saves the meeting as a file to add to your Claude Project or MiTAC GPT, so you can ask across many meetings later. Links: Settings → Ask AI links.',
         askAiCopied: 'Copied. Paste it into {ai} (Ctrl+V) and ask your question.',
         askAiCopiedShort: 'Copied a shortened version (too long for {ai}). Paste it (Ctrl+V) and ask; use Ask Claude or Ask MiTAC GPT for the whole meeting.',
         askAiCopyFailed: 'Could not copy automatically. Copy the text below (Ctrl+C), then open {ai}.',
@@ -104,9 +110,15 @@ const UI_STRINGS = {
         headerTitle: 'AI 會議記錄',
         tabTranscript: '逐字稿', tabSummary: '摘要', tabActions: '行動項目',
         labelSpeakingLang: '說話語言', labelTranslateTo: '翻譯至',
-        btnSaveClaude: '儲存至 Claude Project', btnSaveMiTAC: '傳送至 MiTAC GPT',
+        btnSaveClaude: '保存到 Claude Project', btnSaveMiTAC: '保存到 MiTAC GPT',
+        libTitle: 'AI 資料庫', libHelp: '把每場會議寫入你選的資料夾，每月一個 Markdown 檔。在 Copilot 筆記本加入這個 OneDrive 資料夾，就能跨所有會議提問（免費 Copilot Chat 最多讀 50 個檔，約 4 年）。',
+        libArchiveHint: '自動清理移除的會議會留在檔案中；從歷史紀錄手動刪除的會議會一併移除。',
+        libChooseFolder: '選擇資料夾…', libChangeFolder: '更換資料夾…', libRebuildBtn: '重建所有月份', libNoFolderYet: '尚未選擇資料夾',
+        libPaused: 'AI 資料庫已暫停：Chrome 需要你再次同意。請點上方的「AI 資料庫已暫停」。', libChip: 'AI 資料庫已暫停：點此重新連線',
+        libLastWritten: '最後寫入 {time} · {file}', libWriteFailed: '無法寫入檔案（{reason}），稍後會再試。',
+        libRebuilt: 'AI 資料庫已寫入。', libNothing: '目前沒有可寫入的會議。', libNoFolder: '請先選擇資料夾。', libChooseFailed: 'AI 資料庫：',
         askAiTitle: '詢問 AI 這場會議', btnAskClaude: '問 Claude', btnAskMiTAC: '問 MiTAC GPT', btnAskCopilot: '問 Copilot',
-        askAiHint: '詢問：複製整場會議並在新分頁開啟該 AI。按 Ctrl+V 貼上，再輸入你的問題。儲存 / 傳送：下載檔案，日期為會議當天。連結可在 設定 → Ask AI 連結 修改。',
+        askAiHint: '詢問：問一個快速問題。複製整場會議並開新對話，按 Ctrl+V 貼上後提問。保存：把會議存成檔案，加入你的 Claude Project 或 MiTAC GPT，之後可跨多場會議提問。連結：設定 → Ask AI 連結。',
         askAiCopied: '已複製。貼到 {ai}（Ctrl+V）後輸入問題。',
         askAiCopiedShort: '已複製精簡版（對 {ai} 太長）。貼上（Ctrl+V）後提問；完整會議請用 問 Claude 或 問 MiTAC GPT。',
         askAiCopyFailed: '無法自動複製。請複製下方文字（Ctrl+C），再開啟 {ai}。',
@@ -218,7 +230,9 @@ function applyUiLanguage(lang) {
     set('labelTranslateTo', s.labelTranslateTo);
     set('btnSaveClaude', s.btnSaveClaude);
     set('btnSaveMiTAC', s.btnSaveMiTAC);
-    ['askAiTitle', 'btnAskClaude', 'btnAskMiTAC', 'btnAskCopilot', 'askAiHint', 'askAiLinksTitle', 'askAiLinksHint'].forEach(id => set(id, s[id]));
+    ['askAiTitle', 'btnAskClaude', 'btnAskMiTAC', 'btnAskCopilot', 'askAiHint', 'askAiLinksTitle', 'askAiLinksHint', 'libTitle', 'libHelp', 'libArchiveHint', 'libRebuildBtn'].forEach(id => set(id, s[id]));
+    set('libraryChip', s.libChip);
+    if (typeof _libRenderSettings === 'function') _libRenderSettings();
     set('btnExportMarkdown', s.btnExportMarkdown);
     set('btnGenerateEmail', s.btnGenerateEmail);
     set('stopBtnText', s.stopBtnText);

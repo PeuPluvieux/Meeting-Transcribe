@@ -345,7 +345,57 @@
         try { return new URL(v).protocol === 'https:' ? v : null; } catch (e) { return null; }
     }
 
-    const api = { localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,
+    // ==================== AI LIBRARY (one Markdown file per month) ====================
+    function monthKey(ts) { return localDateStr(ts).slice(0, 7); }
+    function libraryFileName(month, isBeta) { return `Meetings ${month}${isBeta ? ' (beta)' : ''}.md`; }
+
+    const _MARKER_RE = /^<!-- mt:([A-Za-z0-9_-]+) ts:(\d+) -->$/;
+    // id -> { ts, text }. Text outside markers (a header, notes typed into the file) is ignored.
+    function parseMonthBlocks(text) {
+        const blocks = new Map();
+        let cur = null;
+        for (const line of String(text || '').split(/\r?\n/)) {
+            const m = line.match(_MARKER_RE);
+            if (m) { cur = { id: m[1], ts: Number(m[2]), lines: [line] }; blocks.set(cur.id, cur); continue; }
+            if (cur) cur.lines.push(line);
+        }
+        const out = new Map();
+        for (const [id, b] of blocks) out.set(id, { ts: b.ts, text: b.lines.join('\n').replace(/\s+$/, '') + '\n' });
+        return out;
+    }
+
+    function _meetingBlock(r) {
+        // Meeting text must never look like a marker line (that would split the file wrongly).
+        const body = buildMeetingMarkdown(r, { speakers: r.speakers }).replace(/<!--\s*mt:/gi, '(mt:');
+        const ts = Number.isFinite(r.timestamp) ? r.timestamp : 0;
+        return { ts, text: `<!-- mt:${r.id} ts:${ts} -->\n${body.replace(/\s+$/, '')}\n` };
+    }
+
+    // { text, count }. text '' = nothing left for this month (delete the file).
+    // existingText: the file as it is now; blocks for meetings no longer in the app (allIds) are kept
+    // as an archive, unless their id is in removedIds (deleted by hand).
+    function buildMonthMarkdown(records, month, { existingText = '', allIds = null, removedIds = null } = {}) {
+        const blocks = new Map();
+        for (const [id, b] of parseMonthBlocks(existingText)) {
+            if (allIds && allIds.has(id)) continue;          // in the app: rebuilt below, or moved to another month
+            if (removedIds && removedIds.has(id)) continue;  // deleted by hand
+            if (!allIds) continue;                           // no list given: rebuild from records only
+            blocks.set(id, b);
+        }
+        for (const r of records || []) {
+            if (!r || !r.id || !/^[A-Za-z0-9_-]+$/.test(r.id)) continue;
+            if (monthKey(r.timestamp) !== month || !meetingHasContent(r)) continue;
+            if (removedIds && removedIds.has(r.id)) continue;
+            blocks.set(r.id, _meetingBlock(r));
+        }
+        const list = [...blocks.values()].sort((a, b) => a.ts - b.ts);
+        if (!list.length) return { text: '', count: 0 };
+        const head = `# Meetings ${month}\n\nWritten by Meeting Notes AI. One section per meeting, oldest first. Edits to this file are replaced on the next save.\n\n`;
+        return { text: head + list.map(b => b.text).join('\n'), count: list.length };
+    }
+
+    const api = { monthKey, libraryFileName, parseMonthBlocks, buildMonthMarkdown,
+        localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,
         keyFingerprint, namespacedStorage, copyMainSettings, parseDurationMs, retryDelayMs, retryHintFromMessage, parseJsonLoose, groupForMerge, isRetryableGroq400, DRAFT_VERSION, buildDraft, isRecoverableDraft, insertSegmentSorted, rebuildFullTranscript,
         liveTranscriptOf, hasUserEdits, mapSpeakersByTime, audioRetention, cleanCoverage, liveEndSeconds,
         echoTokens, echoCoverage, ECHO_DEFAULTS, isEcho, findEchoes };

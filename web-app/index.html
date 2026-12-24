@@ -88,6 +88,7 @@
                 <span class="header-title" id="headerTitle">Meeting Notes AI</span>
             </div>
             <div class="header-right">
+                <button class="btn btn-small library-chip" id="libraryChip" style="display:none" onclick="reconnectLibrary()" title="Chrome needs your OK again to write to the AI Library folder">AI Library paused: click to reconnect</button>
                 <button class="btn btn-ghost header-btn header-btn-icon" onclick="toggleHistorySidebar()" title="Meeting history">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:18px;height:18px"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/></svg>
                 </button>
@@ -417,6 +418,21 @@
 
                 <hr class="settings-divider">
 
+                <!-- AI Library -->
+                <div class="settings-section" id="aiLibrarySection" style="display:none">
+                    <h4 class="settings-section-title" id="libTitle">AI Library</h4>
+                    <p class="settings-hint" id="libHelp">Writes every meeting into a folder you choose, one Markdown file per month. Point a Copilot Notebook at this OneDrive folder to ask across all meetings (free Copilot Chat reads up to 50 files, about 4 years of months).</p>
+                    <div class="lib-row">
+                        <span class="lib-folder">📁 <span id="libFolderName">No folder yet</span></span>
+                        <button class="btn btn-small btn-primary" id="libChooseBtn" onclick="chooseLibraryFolder()">Choose folder…</button>
+                        <button class="btn btn-small btn-secondary" id="libRebuildBtn" onclick="rebuildAllMonths()" disabled>Rebuild all months</button>
+                    </div>
+                    <p class="settings-hint" id="libStatus"></p>
+                    <p class="settings-hint" id="libArchiveHint">Meetings removed by auto-cleanup stay in the files. A meeting you delete from History is taken out.</p>
+                </div>
+
+                <hr class="settings-divider">
+
                 <!-- Ask AI links -->
                 <div class="settings-section">
                     <h4 class="settings-section-title" id="askAiLinksTitle">Ask AI links</h4>
@@ -433,7 +449,7 @@
                         <input type="url" id="askAiCopilotUrl" placeholder="https://m365.cloud.microsoft/chat">
                     </div>
                     <div class="input-group">
-                        <label for="claudeProjectUrlInput">Claude Project (for Save to Claude Project)</label>
+                        <label for="claudeProjectUrlInput">Claude Project (for Keep in Claude Project)</label>
                         <input type="url" id="claudeProjectUrlInput" placeholder="https://claude.ai/project/…">
                     </div>
                     <p class="settings-hint" id="askAiLinksHint">Links must start with https://. Empty = the default.</p>
@@ -479,10 +495,10 @@
                     <button class="btn btn-secondary ask-ai-btn" id="btnAskMiTAC" onclick="askAi('mitac')">Ask MiTAC GPT</button>
                     <button class="btn btn-secondary ask-ai-btn" id="btnAskCopilot" onclick="askAi('copilot')">Ask Copilot</button>
                     <span class="ask-ai-sep" aria-hidden="true"></span>
-                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveClaude" onclick="saveToClaudeProject()" title="Download the meeting file + open your Claude Project">Save to Claude Project</button>
-                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveMiTAC" onclick="saveToMiTACGPT()" title="Download the meeting file + open MiTAC GPT">Send to MiTAC GPT</button>
+                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveClaude" onclick="saveToClaudeProject()" title="Keep: downloads this meeting as a file and opens your Claude Project. Add the file there to ask across many meetings later.">Keep in Claude Project</button>
+                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveMiTAC" onclick="saveToMiTACGPT()" title="Keep: downloads this meeting as a file and opens MiTAC GPT. Upload the file there to keep it.">Keep in MiTAC GPT</button>
                 </div>
-                <p class="ask-ai-hint" id="askAiHint">Ask: copies the whole meeting and opens that AI in a new tab. Press Ctrl+V, then type your question there. Save / Send: downloads the file, dated the meeting day. Change the links in Settings → Ask AI links.</p>
+                <p class="ask-ai-hint" id="askAiHint">Ask: one quick question. Copies the whole meeting and opens a new chat; press Ctrl+V, then ask. Keep: saves the meeting as a file to add to your Claude Project or MiTAC GPT, so you can ask across many meetings later. Links: Settings → Ask AI links.</p>
             </div>
 
             <div class="tabs">
@@ -661,32 +677,33 @@
     </div>
     </main>
 
-    <script src="js/lib/zh-fold.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/lib/mt-lib.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/lib/quota-lib.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/lib/audio-lib.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/lib/zh-fold.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/lib/mt-lib.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/lib/quota-lib.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/lib/audio-lib.js?v=9.15.0-dev.2" defer></script>
     <!-- Classic scripts, one shared global scope; ORDER MATTERS (tests/load-order.test.js). -->
-    <script src="js/core.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/scheduler.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/i18n-prompts.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/capture.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/local-whisper.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/meeting-audio.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/audio-store.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/db.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/translate.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/recording.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/summary.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/results.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/settings.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/overlay.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/exports.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/ui-helpers.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/knowledge.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/speakers-editing.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/history.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/chunk-queue.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/clean-pass.js?v=9.15.0-dev.1" defer></script>
-    <script src="js/init.js?v=9.15.0-dev.1" defer></script>
+    <script src="js/core.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/scheduler.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/i18n-prompts.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/capture.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/local-whisper.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/meeting-audio.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/audio-store.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/db.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/ai-library.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/translate.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/recording.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/summary.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/results.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/settings.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/overlay.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/exports.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/ui-helpers.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/knowledge.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/speakers-editing.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/history.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/chunk-queue.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/clean-pass.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/init.js?v=9.15.0-dev.2" defer></script>
 </body>
 </html>

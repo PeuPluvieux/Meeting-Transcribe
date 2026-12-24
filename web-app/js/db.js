@@ -58,13 +58,22 @@ async function initDB() {
     });
 }
 
+// AI Library hook: a library problem must never turn a successful save into a failed one.
+function _libraryNotify(timestamps, opts) {
+    try { if (typeof libraryOnChange === 'function') libraryOnChange(timestamps, opts); } catch (e) { console.warn('[AI Library] hook:', e); }
+}
+
 async function saveMeeting(meeting) {
     if (!db) await initDB();
     return new Promise((resolve, reject) => {
         const tx = db.transaction([STORE_NAME], 'readwrite');
         const store = tx.objectStore(STORE_NAME);
+        // Read the old record in the same transaction: if its month changed, the old month file is rewritten too.
+        let oldTs = null;
+        const getReq = store.get(meeting.id);
+        getReq.onsuccess = () => { oldTs = getReq.result ? getReq.result.timestamp : null; };
         const req = store.put(meeting);
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => { _libraryNotify([oldTs, meeting.timestamp]); resolve(req.result); };
         req.onerror = () => {
             const err = req.error;
             if (err?.name === 'QuotaExceededError') {
@@ -104,8 +113,11 @@ async function deleteMeeting(id) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction([STORE_NAME], 'readwrite');
         const store = tx.objectStore(STORE_NAME);
+        let oldTs = null;
+        const getReq = store.get(id);   // the month must be known before the record is gone
+        getReq.onsuccess = () => { oldTs = getReq.result ? getReq.result.timestamp : null; };
         const req = store.delete(id);
-        req.onsuccess = () => resolve();
+        req.onsuccess = () => { _libraryNotify([oldTs]); resolve(); };
         req.onerror = () => reject(req.error);
     });
 }
@@ -116,15 +128,17 @@ async function patchMeeting(id, fn) {
     return new Promise((resolve, reject) => {
         const tx = db.transaction([STORE_NAME], 'readwrite');
         const store = tx.objectStore(STORE_NAME);
-        let found = false;
+        let found = false, oldTs = null, newTs = null;
         const req = store.get(id);
         req.onsuccess = () => {
             if (!req.result) return;
             found = true;
+            oldTs = req.result.timestamp;
             fn(req.result);
+            newTs = req.result.timestamp;
             store.put(req.result);
         };
-        tx.oncomplete = () => resolve(found);
+        tx.oncomplete = () => { if (found) _libraryNotify([oldTs, newTs], { patch: true }); resolve(found); };
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error || new Error('Meeting update aborted'));
     });
