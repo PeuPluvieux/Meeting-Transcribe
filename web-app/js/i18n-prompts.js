@@ -49,6 +49,25 @@ const UI_STRINGS = {
         missingAudioMeetingGone: 'This meeting was deleted while retrying, so the recovered text was not added.',
         missingAudioOtherTab: 'Another tab is already retrying missing audio. Try again when it finishes.',
         orphanMeetingTitle: 'Meeting {date} (audio waiting)',
+        tabNotes: 'My Notes', notesTabHeader: 'My Notes', notesBoxHeader: '🗒️ My Notes',
+        notesPlaceholder: 'One idea per line…',
+        notesHintRec: 'Ctrl+Enter: new line + bookmark.',
+        notesHintNext: 'Notes typed now go to your next meeting (at 00:00).',
+        notesTabEmpty: 'Type notes during a meeting and they\'ll be filled in here.',
+        notesEdit: 'Edit notes', notesSave: 'Save notes', notesCancel: 'Cancel', notesAlso: 'Also discussed',
+        notesOnlySaved: 'No speech was transcribed. Your notes are saved.',
+        enhanceRun: 'Enhance notes', enhanceRedo: 'Redo', enhanceRetry: 'Retry',
+        enhanceStart: 'Enhancing notes…', enhanceRunning: 'Enhancing notes {i}/{n}…',
+        enhanceDoneHint: 'Indented grey lines were added by AI. Click a time to see it in the transcript.',
+        enhanceNoneHint: 'These notes have no AI details yet.',
+        enhanceStaleHint: 'Notes changed. Redo to add the details again.',
+        enhancePartialHint: 'Part of the meeting is not added yet.',
+        enhanceFailedHint: 'Notes not enhanced.',
+        enhanceKept: 'Redo did not finish, so the earlier details are kept.',
+        enhanceNoKey: 'Add your free Groq key in Settings.',
+        enhanceProvider: 'This needs Groq: choose Groq as the AI summary provider in Settings.',
+        enhanceRecording: 'A recording is running. Retry after it.',
+        enhanceInterrupted: 'It was interrupted.',
         summaryNeedsTranscript: 'Nothing to summarise yet — use Retry Missing Audio first.',
         missingAudioCleanupFailed: 'Recovered text was saved, but the queue could not be cleared — use Discard instead of Retry for this meeting.',
         groqKeyMissing: 'Groq API key not configured. Add it in Settings.',
@@ -155,6 +174,25 @@ const UI_STRINGS = {
         missingAudioMeetingGone: '重試期間此會議已被刪除，補回的內容未加入。',
         missingAudioOtherTab: '另一個分頁正在重試缺漏音訊，請待其完成後再試。',
         orphanMeetingTitle: '會議 {date}（音訊待轉錄）',
+        tabNotes: '我的筆記', notesTabHeader: '我的筆記', notesBoxHeader: '🗒️ 我的筆記',
+        notesPlaceholder: '一行一個重點…',
+        notesHintRec: 'Ctrl+Enter：換行並加書籤。',
+        notesHintNext: '現在輸入的筆記會放到下一場會議（00:00）。',
+        notesTabEmpty: '會議中輸入筆記，細節會補充在這裡。',
+        notesEdit: '編輯筆記', notesSave: '儲存筆記', notesCancel: '取消', notesAlso: '其他討論事項',
+        notesOnlySaved: '沒有轉錄到語音內容，筆記已儲存。',
+        enhanceRun: '補充筆記', enhanceRedo: '重新補充', enhanceRetry: '重試',
+        enhanceStart: '正在補充筆記…', enhanceRunning: '正在補充筆記 {i}/{n}…',
+        enhanceDoneHint: '縮排的灰色文字由 AI 補充。點時間可跳到逐字稿。',
+        enhanceNoneHint: '這些筆記尚未由 AI 補充。',
+        enhanceStaleHint: '筆記已修改，請重新補充。',
+        enhancePartialHint: '部分會議內容尚未補充。',
+        enhanceFailedHint: '筆記未能補充。',
+        enhanceKept: '重新補充未完成，保留先前的內容。',
+        enhanceNoKey: '請在設定中加入免費的 Groq 金鑰。',
+        enhanceProvider: '此功能需要 Groq：請在設定中將 AI 摘要服務改為 Groq。',
+        enhanceRecording: '正在錄音中，錄音結束後請重試。',
+        enhanceInterrupted: '處理被中斷。',
         summaryNeedsTranscript: '尚無內容可摘要 — 請先按「重試缺漏音訊」。',
         missingAudioCleanupFailed: '補回的內容已儲存，但佇列未能清除 — 此會議請改按「捨棄」，勿再重試。',
         groqKeyMissing: '尚未設定 Groq API 金鑰，請到設定新增。',
@@ -226,6 +264,12 @@ function applyUiLanguage(lang) {
     set('tabTranscript', s.tabTranscript);
     set('tabSummary', s.tabSummary);
     set('tabActions', s.tabActions);
+    ['tabNotes', 'notesTabHeader', 'notesBoxHeader'].forEach(id => set(id, s[id]));
+    set('btnNotesEdit', s.notesEdit);
+    set('btnNotesSave', s.notesSave);
+    set('btnNotesCancel', s.notesCancel);
+    // btnNotesRedo, notesHint, notesContent and the box hint depend on state:
+    if (typeof updateNotesBoxHint === 'function') { updateNotesBoxHint(); renderNotesTab(); }
     set('labelSpeakingLang', s.labelSpeakingLang);
     set('labelTranslateTo', s.labelTranslateTo);
     set('btnSaveClaude', s.btnSaveClaude);
@@ -300,6 +344,13 @@ const QE_SYSTEM_PROMPT = `You are an expert meeting analyst. Analyze this meetin
 Speaker attribution rules for actionItems: If the transcript has [Speaker]: prefixes, use them to identify who committed to or was assigned each action. If a speaker said "I will", "I'll", "let me", "I can take", or was explicitly told "you should / can you / please" — that speaker is the owner. If no speaker label is present, infer from context or use "TBD".
 
 {"summary":"4-6 detailed paragraphs covering ALL major topics discussed in order. Include specific names, numbers, metrics, part numbers, defect descriptions, root causes, concerns raised, and conclusions reached. Do NOT omit any topic that was discussed for more than a few sentences.","keyPoints":["Up to 20 specific, concrete facts — include part numbers, defect counts, percentages, names, dates, deadlines, process steps, or any specific detail that was mentioned"],"keyDecisions":["Every explicit decision made — what was decided, who decided, why — empty array if none"],"actionItems":["Full context for each item: Task: [detailed description] — Owner: [name of person who committed or was assigned — use TBD if truly unknown] — Deadline: [date or timeframe] — Context: [why this action is needed]"],"nextSteps":["Every follow-up action or pending item with owner name and timing — empty array if none"]}`;
+
+// ==================== NOTES ENHANCE PROMPT ====================
+const NOTES_ENHANCE_PROMPT = `You add details from a meeting transcript to the user's own numbered notes. The transcript may mix Mandarin Chinese and English. Use ONLY facts stated in the transcript part you are given; never guess. Respond ONLY with JSON: {"additions":[{"note":1,"text":"...","t":"mm:ss"}]}
+- note: the number of the user's note the fact adds to, or null for an important point none of the notes cover.
+- text: one short sentence, in the language of that note (English when note is null). Keep names, numbers and part numbers exactly. Do not repeat or rewrite the note itself.
+- t: the [mm:ss] time of the transcript line the fact comes from, without brackets.
+At most 8 additions, the most useful first. If this part adds nothing, respond {"additions":[]}.`;
 
 // ==================== MITAC QA SYSTEM PROMPT ====================
 // Used by analyzeWithAnthropic() — context-aware for MiTAC server manufacturing QA meetings

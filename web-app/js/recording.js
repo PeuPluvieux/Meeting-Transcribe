@@ -8,7 +8,11 @@ let _draftStartedAt = null;
 let _draftQuotaWarned = false;
 
 function writeDraft() {
-    if (!currentMeetingId || !meetingData.transcript.length) return;
+    if (!currentMeetingId) return false;
+    if (!meetingData.transcript.length && !String(meetingData.notes || '').trim()) {
+        if (_readDraft()?.id === currentMeetingId) appStorage.removeItem(DRAFT_KEY);   // the only notes were deleted
+        return false;
+    }
     const draft = MTLib.buildDraft({
         id: currentMeetingId, startedAt: _draftStartedAt, tabId: TAB_ID,
         title: document.getElementById('meetingTitle')?.value || '',
@@ -16,8 +20,10 @@ function writeDraft() {
     }, Date.now());
     try {
         appStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+        return true;
     } catch (e) {
         if (!_draftQuotaWarned) { _draftQuotaWarned = true; showToast(t('draftFull'), 'warning'); }
+        return false;
     }
 }
 
@@ -50,7 +56,7 @@ function checkDraftRecovery() {
     const draft = _readDraft();
     if (!draft) return;
     if (!MTLib.isRecoverableDraft(draft, Date.now(), { tabId: TAB_ID })) {
-        if (!draft.meetingData?.transcript?.length && Date.now() - (draft.updatedAt || 0) > 90000) clearDraft(); // empty leftovers
+        if (!draft.meetingData?.transcript?.length && !draft.meetingData?.notes?.trim() && Date.now() - (draft.updatedAt || 0) > 90000) clearDraft(); // empty leftovers
         return;
     }
     const banner = document.getElementById('recoveryBanner');
@@ -71,7 +77,8 @@ async function recoverDraft({ quiet = false } = {}) {
         fullTranscript: d.meetingData.fullTranscript || '', summary: '', keyPoints: [], keyDecisions: [],
         actionItems: [], actionItemsChecked: [], nextSteps: [], citations: null,
         summaryStatus: 'pending', summaryError: null,
-        cleanPass: null, cleanTranscript: null, liveTranscript: null, transcriptView: 'live', summarySource: null };
+        cleanPass: null, cleanTranscript: null, liveTranscript: null, transcriptView: 'live', summarySource: null,
+        notes: d.meetingData.notes || '', notesLines: d.meetingData.notesLines || [], enhancedNotes: null, enhanceStatus: 'none', enhanceError: null };
     currentSegmentId = d.currentSegmentId || meetingData.transcript.length;
     currentMeetingId = d.id;
     editHistory = [];   // undo must not reach into another meeting
@@ -539,9 +546,12 @@ async function _startRecordingImpl() {
     currentMeetingId = generateUUID();   // draft and saved meeting share one id -> recovery is idempotent
     _draftStartedAt = Date.now();
     meetingData.startedAt = _draftStartedAt;
+    takeCarriedNotes();
     clearDraft();
     startDraftHeartbeat();
     setAppState('recording');
+    // The carried notes are now part of this meeting's draft.
+    if (!meetingData.notes.trim() || writeDraft()) appStorage.removeItem(NOTES_CARRY_KEY);
     refreshMissingAudioBanner(); // hide the previous meeting's banner
     refreshCleanPassUI();
     startTimer();
@@ -611,6 +621,7 @@ async function resumeRecording() {
 async function stopRecording() {
     if (appState !== 'recording' && appState !== 'paused') return;
     if (appState === 'paused' && pauseStartTime) { pausedDuration += Date.now() - pauseStartTime; pauseStartTime = null; }
+    commitNotesAtStop();
     setAppState('stopping');
     try {
         stopTimer();                                 // duration = moment Stop was pressed, not after flushing
@@ -651,8 +662,10 @@ async function stopRecording() {
         await Promise.race([audioStored.catch(() => {}), sleep(10000)]);
         setAppState('processing');
         updateFailedChunksUI();
+        const stoppedId = currentMeetingId;
         await processRecording();
         setAppState('done');
+        runEnhance(stoppedId);   // not awaited: Record stays usable while the notes are enhanced
     } finally {
         // Any throw above would otherwise leave the recorder lock held and the UI stuck.
         // The draft written before processing keeps the meeting recoverable.

@@ -32,6 +32,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     purgeOldAudio(); // async, non-blocking
     setTimeout(resumeCleanPasses, 10000); // finish clean passes a reload interrupted
     initSpeakers();
+    initNotes();
     setAppState('idle');
     checkDraftRecovery();
     // Must be served via http(s):// — Web Speech API is blocked on file://

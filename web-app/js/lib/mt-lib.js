@@ -100,7 +100,8 @@
             title: s.title || '', elapsedSeconds: s.elapsedSeconds || 0,
             currentSegmentId: s.currentSegmentId || 0,
             speakers: s.speakers || {}, nextSpeakerNum: s.nextSpeakerNum || 1,
-            meetingData: { transcript: md.transcript || [], bookmarks: md.bookmarks || [], fullTranscript: md.fullTranscript || '' }
+            meetingData: { transcript: md.transcript || [], bookmarks: md.bookmarks || [], fullTranscript: md.fullTranscript || '',
+                notes: md.notes || '', notesLines: md.notesLines || [] }
         };
     }
 
@@ -108,7 +109,8 @@
     // Other tab -> only when stale; a live recording keeps refreshing updatedAt (hidden tabs may throttle to ~1/min).
     function isRecoverableDraft(d, now, { tabId, staleMs = 90000 } = {}) {
         if (!d || d.v !== DRAFT_VERSION || typeof d.updatedAt !== 'number') return false;
-        if (!Array.isArray(d.meetingData?.transcript) || d.meetingData.transcript.length === 0) return false;
+        if (!Array.isArray(d.meetingData?.transcript)) return false;
+        if (d.meetingData.transcript.length === 0 && !String(d.meetingData.notes || '').trim()) return false;
         if (tabId && d.tabId === tabId) return true;
         return now - d.updatedAt > staleMs;
     }
@@ -307,7 +309,7 @@
             }).join('\n') + '\n\n';
         }
         head += _list('Next steps', r.nextSteps);
-        const notes = String(r.enhancedNotesText || r.notes || '').trim();
+        const notes = notesMarkdown(r);
         if (notes) head += `### My notes\n\n${notes}\n\n`;
         if (Array.isArray(r.bookmarks) && r.bookmarks.length) {
             head += '### Bookmarks\n\n' + r.bookmarks.map(b => `- 📌 [${b.ts || ''}]${b.label ? ' ' + b.label : ''}`).join('\n') + '\n\n';
@@ -394,7 +396,186 @@
         return { text: head + list.map(b => b.text).join('\n'), count: list.length };
     }
 
-    const api = { monthKey, libraryFileName, parseMonthBlocks, buildMonthMarkdown,
+    // ==================== MY NOTES + ENHANCE ====================
+    const _clock = sec => _p2(Math.floor(sec / 60)) + ':' + _p2(Math.floor(sec % 60));
+
+    // How much two versions of a line have in common at both ends (0..1); 1 when one starts with the other.
+    function _likeness(a, b) {
+        if (a.startsWith(b) || b.startsWith(a)) return 1;
+        const max = Math.min(a.length, b.length);
+        let p = 0, q = 0;
+        while (p < max && a[p] === b[p]) p++;
+        while (q < max - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+        return (p + q) / Math.max(a.length, b.length);
+    }
+
+    // One entry per non-blank line. A line keeps the time it was first seen: unchanged lines are matched
+    // in order (longest common subsequence), then edited lines between them by likeness. nowSec null =
+    // edited after the meeting: new lines have no time.
+    function parseNotesLines(text, prevLines, nowSec) {
+        const now = Number.isFinite(nowSec) ? nowSec : null;
+        const next = String(text ?? '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+        const prev = Array.isArray(prevLines) ? prevLines : [];
+        const n = prev.length, m = next.length;
+        const lcs = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+        for (let i = n - 1; i >= 0; i--) {
+            for (let j = m - 1; j >= 0; j--) {
+                lcs[i][j] = prev[i].text === next[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+            }
+        }
+        const out = next.map(x => ({ t: now, text: x }));
+        let gapPrev = [], gapNext = [];
+        const closeGap = () => {
+            // One line changed in place (typo, rewrite): same note. Otherwise pair only look-alikes.
+            const single = gapPrev.length === 1 && gapNext.length === 1;
+            let from = 0;
+            for (const i of gapPrev) {
+                let best = -1, score = single ? -1 : 0.5;
+                for (let k = from; k < gapNext.length; k++) {
+                    const s = _likeness(prev[i].text, next[gapNext[k]]);
+                    if (s > score) { score = s; best = k; }
+                }
+                if (best !== -1) { out[gapNext[best]].t = prev[i].t; from = best + 1; }
+            }
+            gapPrev = []; gapNext = [];
+        };
+        let i = 0, j = 0;
+        while (i < n || j < m) {
+            if (i < n && j < m && prev[i].text === next[j]) { closeGap(); out[j].t = prev[i].t; i++; j++; }
+            else if (j >= m || (i < n && lcs[i + 1][j] >= lcs[i][j + 1])) gapPrev.push(i++);
+            else gapNext.push(j++);
+        }
+        closeGap();
+        return out;
+    }
+
+    const _normNote = s => String(s).normalize('NFKC').toLowerCase().replace(/[\p{P}\p{S}\s]+/gu, '');
+    // "mm:ss" -> seconds; anything else -> null.
+    function _parseClock(t) {
+        const m = typeof t === 'string' && /^(\d{1,3}):(\d{2})$/.exec(t.trim());
+        return m && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null;
+    }
+
+    // Local merge of the per-chunk model answers ({additions:[{note, text, t}]}, note is 1-based; null = chunk
+    // not done). The user's lines always come from notesLines, never from the model.
+    function mergeEnhancements(notesLines, chunkResults) {
+        const lines = (notesLines || []).map(l => ({ t: l.t ?? null, text: l.text, additions: [] }));
+        const also = [];
+        const seen = new Set(lines.map(l => _normNote(l.text)));
+        for (const res of chunkResults || []) {
+            for (const a of (res && Array.isArray(res.additions)) ? res.additions : []) {
+                if (!a || typeof a.text !== 'string') continue;
+                const text = a.text.replace(/\s+/g, ' ').trim();
+                const key = _normNote(text);
+                if (!key || seen.has(key)) continue;
+                seen.add(key);
+                const target = Number.isInteger(a.note) && lines[a.note - 1] ? lines[a.note - 1].additions : also;
+                target.push({ t: _parseClock(a.t), text });
+            }
+        }
+        const byTime = (x, y) => (x.t ?? Infinity) === (y.t ?? Infinity) ? 0 : (x.t ?? Infinity) - (y.t ?? Infinity);
+        lines.forEach(l => l.additions.sort(byTime));
+        also.sort(byTime);
+        return { lines, also };
+    }
+
+    function notesHash(notesLines) { return keyFingerprint(JSON.stringify((notesLines || []).map(l => l.text))); }
+
+    // The AI result, only while it still belongs to the notes as they are now.
+    function _validEnhanced(r) {
+        const e = r && r.enhancedNotes;
+        return e && Array.isArray(e.lines) && e.hash === notesHash(r.notesLines) ? e : null;
+    }
+
+    function enhanceState(r, { running = false } = {}) {
+        if (!String((r && r.notes) || '').trim()) return 'empty';
+        if (running) return 'running';
+        const status = r.enhanceStatus;
+        if (status === 'failed' || status === 'pending') return 'failed';   // 'pending' with nothing running: interrupted
+        if (r.enhancedNotes && !_validEnhanced(r)) return 'stale';
+        if (!r.enhancedNotes) return 'none';
+        return status === 'partial' ? 'partial' : 'done';
+    }
+
+    function notesMarkdown(r) {
+        const e = _validEnhanced(r);
+        if (!e) return String((r && r.notes) || '').trim();
+        const item = a => `- ${Number.isFinite(a.t) ? '[' + _clock(a.t) + '] ' : ''}${a.text}`;
+        let md = e.lines.map(l => ['- ' + l.text, ...l.additions.map(a => '  ' + item(a))].join('\n')).join('\n');
+        if (e.also && e.also.length) md += '\n\n**Also discussed**\n' + e.also.map(item).join('\n');
+        return md;
+    }
+
+    // Notes view. Meeting and model text goes in through textContent only.
+    function renderNotes(doc, container, r, onJump, { alsoTitle = 'Also discussed' } = {}) {
+        const el = (tag, className, text) => {
+            const node = doc.createElement(tag);
+            node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        };
+        const addition = a => {
+            const row = el('div', 'note-add');
+            if (Number.isFinite(a.t)) {
+                const btn = el('button', 'note-time', '[' + _clock(a.t) + ']');
+                btn.dataset.sec = String(a.t);
+                btn.addEventListener('click', () => onJump(a.t));
+                row.appendChild(btn);
+            }
+            row.appendChild(el('span', 'note-add-text', a.text));
+            return row;
+        };
+        container.textContent = '';
+        const e = _validEnhanced(r);
+        const lines = e ? e.lines
+            : String((r && r.notes) || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean).map(text => ({ text, additions: [] }));
+        for (const l of lines) {
+            const block = el('div', 'note-block');
+            block.appendChild(el('div', 'note-line', l.text));
+            for (const a of l.additions) block.appendChild(addition(a));
+            container.appendChild(block);
+        }
+        if (e && e.also && e.also.length) {
+            const block = el('div', 'note-block');
+            block.appendChild(el('h4', 'note-also', alsoTitle));
+            for (const a of e.also) block.appendChild(addition(a));
+            container.appendChild(block);
+        }
+    }
+
+    // Live and Clean number their segments differently, so jumps go by time.
+    function nearestSegmentId(transcript, sec) {
+        let best = null, dist = Infinity;
+        for (const s of transcript || []) {
+            if (!s || !Number.isFinite(s.startSeconds)) continue;
+            const d = Math.abs(s.startSeconds - sec);
+            if (d < dist) { dist = d; best = s.id; }
+        }
+        return best;
+    }
+
+    // Like splitIntoChunks, but never separates a line from its [mm:ss].
+    function chunkByLines(lines, maxChars) {
+        const chunks = [];
+        let cur = '';
+        for (const line of lines || []) {
+            if (cur && cur.length + 1 + line.length > maxChars) { chunks.push(cur); cur = ''; }
+            cur = cur ? cur + '\n' + line : line;
+            while (cur.length > maxChars) { chunks.push(cur.slice(0, maxChars)); cur = cur.slice(maxChars); }
+        }
+        if (cur) chunks.push(cur);
+        return chunks;
+    }
+
+    // Right after Stop: the live transcript. Redo: the clean one, once it covers the whole meeting.
+    function enhanceTranscript(r, { preferClean = false } = {}) {
+        const clean = r && r.cleanTranscript;
+        if (preferClean && Array.isArray(clean) && clean.length && r.cleanPass?.status === 'done' && r.cleanPass.coverage?.full !== false) return clean;
+        return liveTranscriptOf(r) || [];
+    }
+
+    const api = { parseNotesLines, mergeEnhancements, notesHash, enhanceState, notesMarkdown, renderNotes, nearestSegmentId, chunkByLines, enhanceTranscript,
+        monthKey, libraryFileName, parseMonthBlocks, buildMonthMarkdown,
         localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,
         keyFingerprint, namespacedStorage, copyMainSettings, parseDurationMs, retryDelayMs, retryHintFromMessage, parseJsonLoose, groupForMerge, isRetryableGroq400, DRAFT_VERSION, buildDraft, isRecoverableDraft, insertSegmentSorted, rebuildFullTranscript,
         liveTranscriptOf, hasUserEdits, mapSpeakersByTime, audioRetention, cleanCoverage, liveEndSeconds,

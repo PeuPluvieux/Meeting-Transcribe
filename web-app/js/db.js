@@ -72,6 +72,7 @@ async function saveMeeting(meeting) {
         let oldTs = null;
         const getReq = store.get(meeting.id);
         getReq.onsuccess = () => { oldTs = getReq.result ? getReq.result.timestamp : null; };
+        if (typeof applyLatestNotes === 'function') applyLatestNotes(meeting);
         const req = store.put(meeting);
         req.onsuccess = () => { _libraryNotify([oldTs, meeting.timestamp]); resolve(req.result); };
         req.onerror = () => {

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="AI-powered meeting transcription and summarization. Real-time mic transcription, system audio capture, multilingual translation, and smart summaries.">
     <title>Meeting Notes AI</title>
-    <link rel="stylesheet" href="styles.css?v=10.0">
+    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.3">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -136,7 +136,8 @@
                 <button id="addMeetingAudioBtnMain" class="btn btn-secondary" onclick="handleAddMeetingAudio()" title="Capture Teams/Zoom/Google Meet audio">🖥️ Add Meeting Audio</button>
             </div>
 
-            <div class="live-preview" id="livePreview">
+            <div class="live-preview live-grid" id="livePreview">
+                <div class="live-col">
                 <div class="live-preview-header">
                     <h3 id="liveTranscriptHeader">📝 Live Transcript</h3>
                     <div style="display:flex;gap:6px;align-items:center;">
@@ -151,6 +152,14 @@
                 </div>
                 <div class="transcript-container" id="liveTranscript" role="status" aria-live="polite" aria-label="Live transcript">
                     <p class="placeholder">Transcript will appear here as you speak…</p>
+                </div>
+                </div>
+                <div class="notes-col">
+                    <div class="live-preview-header">
+                        <h3 id="notesBoxHeader">🗒️ My Notes</h3>
+                    </div>
+                    <textarea id="notesBox" class="notes-box" aria-labelledby="notesBoxHeader" placeholder="One idea per line…"></textarea>
+                    <p class="notes-box-hint" id="notesBoxHint">Ctrl+Enter: new line + bookmark.</p>
                 </div>
             </div>
         </div>
@@ -505,6 +514,7 @@
                 <button class="tab active" id="tabTranscript" onclick="showTab('transcript', this)">Transcript</button>
                 <button class="tab" id="tabSummary" onclick="showTab('summary', this)">Summary</button>
                 <button class="tab" id="tabActions" onclick="showTab('actions', this)">Action Items</button>
+                <button class="tab" id="tabNotes" onclick="showTab('notes', this)">My Notes</button>
             </div>
             <div class="tab-content" id="transcriptTab" style="display:block;">
                 <div class="content-header">
@@ -551,6 +561,24 @@
                     </div>
                 </div>
                 <div class="content-body" id="actionsContent"></div>
+            </div>
+            <div class="tab-content" id="notesTab" style="display:none;">
+                <div class="content-header">
+                    <h3 id="notesTabHeader">My Notes</h3>
+                    <div class="content-actions">
+                        <button class="btn btn-small btn-secondary" id="btnNotesEdit" style="display:none">Edit notes</button>
+                        <button class="btn btn-small btn-primary" id="btnNotesRedo" style="display:none">Redo</button>
+                    </div>
+                </div>
+                <p class="notes-hint" id="notesHint" role="status" style="display:none"></p>
+                <div id="notesEditArea" style="display:none">
+                    <textarea id="notesEditBox" class="notes-box notes-edit-box" aria-labelledby="notesTabHeader"></textarea>
+                    <div class="edit-actions">
+                        <button class="btn btn-small btn-primary" id="btnNotesSave">Save notes</button>
+                        <button class="btn btn-small btn-secondary" id="btnNotesCancel">Cancel</button>
+                    </div>
+                </div>
+                <div class="content-body" id="notesContent"></div>
             </div>
 
             <div class="download-all">
@@ -677,33 +705,34 @@
     </div>
     </main>
 
-    <script src="js/lib/zh-fold.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/lib/mt-lib.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/lib/quota-lib.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/lib/audio-lib.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/lib/zh-fold.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/lib/mt-lib.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/lib/quota-lib.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/lib/audio-lib.js?v=9.15.0-dev.3" defer></script>
     <!-- Classic scripts, one shared global scope; ORDER MATTERS (tests/load-order.test.js). -->
-    <script src="js/core.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/scheduler.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/i18n-prompts.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/capture.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/local-whisper.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/meeting-audio.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/audio-store.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/db.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/ai-library.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/translate.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/recording.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/summary.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/results.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/settings.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/overlay.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/exports.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/ui-helpers.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/knowledge.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/speakers-editing.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/history.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/chunk-queue.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/clean-pass.js?v=9.15.0-dev.2" defer></script>
-    <script src="js/init.js?v=9.15.0-dev.2" defer></script>
+    <script src="js/core.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/scheduler.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/i18n-prompts.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/capture.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/local-whisper.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/meeting-audio.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/audio-store.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/db.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/ai-library.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/translate.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/recording.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/summary.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/results.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/notes.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/settings.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/overlay.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/exports.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/ui-helpers.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/knowledge.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/speakers-editing.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/history.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/chunk-queue.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/clean-pass.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/init.js?v=9.15.0-dev.3" defer></script>
 </body>
 </html>

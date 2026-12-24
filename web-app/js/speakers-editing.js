@@ -205,6 +205,8 @@ function undoLastEdit() {
 
 document.addEventListener('keydown', (e) => {
     if (e.key === 'z' && (e.ctrlKey || e.metaKey) && editingSegmentId === null) {
+        const typing = document.activeElement;   // text boxes keep their own undo
+        if (typing && (typing.tagName === 'INPUT' || typing.tagName === 'TEXTAREA' || typing.isContentEditable)) return;
         if (document.getElementById('resultsSection')?.style.display !== 'none') {
             e.preventDefault();
             undoLastEdit();

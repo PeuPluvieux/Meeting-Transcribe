@@ -8,12 +8,15 @@ async function processRecording() {
         try { queued = emptyId ? (await getQueuedChunks(emptyId)).length : 0; } catch (e) { /* treat as none */ }
         let kept = 0;
         try { kept = emptyId ? (await getAudioSummary(emptyId)).seconds : 0; } catch (e) { /* treat as none */ }
-        if (queued || kept >= 1) {
-            meetingData.summaryStatus = 'pending';
+        const hasNotes = !!String(meetingData.notes || '').trim();
+        if (queued || kept >= 1 || hasNotes) {
+            const hasAudio = queued > 0 || kept >= 1;
+            meetingData.summaryStatus = hasAudio ? 'pending' : 'skipped';
             meetingData.summaryError = null;
             if (await saveCurrentMeeting({ silent: true, allowEmpty: true })) {
                 clearDraft();
                 cleanPassAfterSave(emptyId || currentMeetingId);
+                if (!hasAudio) showToast(t('notesOnlySaved'), 'info');
             }
             showProcessingOverlay(false);
             displayResults();

@@ -35,7 +35,7 @@ function buildCitations() {
 
 function jumpToSegment(segId) {
     // Switch to transcript tab
-    const transcriptTabBtn = document.querySelector('.tab');
+    const transcriptTabBtn = document.getElementById('tabTranscript');
     if (transcriptTabBtn) showTab('transcript', transcriptTabBtn);
     const el = document.getElementById('segment-' + segId);
     if (el) {
@@ -98,6 +98,7 @@ function displayResults() {
         : '<p class="no-items">No action items detected.</p>';
 
     makeTranscriptEditable();
+    renderNotesTab();
     const retryBtn = document.getElementById('btnRetrySummary');
     if (retryBtn) {
         const st = meetingData.summaryStatus;

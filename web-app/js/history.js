@@ -71,6 +71,7 @@ async function loadMeetingFromHistory(id) {
     try {
         const meeting = await getMeeting(id);
         if (!meeting) { showToast('Meeting not found', 'error'); return; }
+        applyLatestNotes(meeting);
         currentMeetingId = id;
         editHistory = [];   // undo must not reach into the previously open meeting
         currentSegmentId = (meeting.transcript || []).reduce((m, s) => Math.max(m, Number(s.id) || 0), -1) + 1;
@@ -92,7 +93,12 @@ async function loadMeetingFromHistory(id) {
             liveTranscript: meeting.transcript || [],
             transcriptView: 'live',
             summarySource: meeting.summarySource || null,
-            startedAt: meeting.timestamp || null
+            startedAt: meeting.timestamp || null,
+            notes: meeting.notes || '',
+            notesLines: meeting.notesLines || [],
+            enhancedNotes: meeting.enhancedNotes || null,
+            enhanceStatus: meeting.enhanceStatus || 'none',
+            enhanceError: meeting.enhanceError || null
         };
         // Speaker names belong to the meeting (else the previous meeting's names show on this one).
         speakers = (meeting.speakers && typeof meeting.speakers === 'object') ? { ...meeting.speakers } : {};
@@ -117,7 +123,8 @@ async function loadMeetingFromHistory(id) {
 }
 
 async function saveCurrentMeeting({ silent = false, allowEmpty = false } = {}) {
-    if (!meetingData.transcript.length && !allowEmpty) { if (!silent) showToast('No transcript to save', 'warning'); return false; }
+    const hasNotes = !!String(meetingData.notes || '').trim();
+    if (!meetingData.transcript.length && !allowEmpty && !hasNotes) { if (!silent) showToast('No transcript to save', 'warning'); return false; }
     // Snapshot before any await: a concurrent meeting switch must not leak into this record.
     const snap = { ...meetingData };
     const snapMeetingId = currentMeetingId;
@@ -153,7 +160,9 @@ async function saveCurrentMeeting({ silent = false, allowEmpty = false } = {}) {
         cleanTranscript: snap.cleanTranscript || existing?.cleanTranscript || null,
         transcriptView: snap.transcriptView || 'live',
         summarySource: snap.summarySource || existing?.summarySource || null,
-        speakers: snapSpeakers, nextSpeakerNum: snapNextSpeaker
+        speakers: snapSpeakers, nextSpeakerNum: snapNextSpeaker,
+        notes: snap.notes || '', notesLines: snap.notesLines || [],
+        enhancedNotes: snap.enhancedNotes || null, enhanceStatus: snap.enhanceStatus || 'none', enhanceError: snap.enhanceError || null
     };
     try {
         await saveMeeting(meeting);
@@ -209,7 +218,7 @@ async function exportAllMeetings() {
 async function exportAllMeetingsCSV() {
     const meetings = await getAllMeetings();
     if (!meetings.length) { showToast('No meetings to export', 'warning'); return; }
-    const rows = [['ID', 'Title', 'Date', 'Duration', 'Summary', 'Key Points', 'Key Decisions', 'Action Items', 'Next Steps', 'Full Transcript']];
+    const rows = [['ID', 'Title', 'Date', 'Duration', 'Summary', 'Key Points', 'Key Decisions', 'Action Items', 'Next Steps', 'Full Transcript', 'My Notes', 'Enhanced Notes']];
     meetings.forEach(m => {
         rows.push([
             m.id,
@@ -221,7 +230,9 @@ async function exportAllMeetingsCSV() {
             (m.keyDecisions || []).join('; ').replace(/"/g, '""'),
             (m.actionItems || []).join('; ').replace(/"/g, '""'),
             (m.nextSteps || []).join('; ').replace(/"/g, '""'),
-            (m.fullTranscript || '').replace(/"/g, '""')
+            (m.fullTranscript || '').replace(/"/g, '""'),
+            (m.notes || '').replace(/"/g, '""'),
+            (m.enhancedNotes ? MTLib.notesMarkdown(m) : '').replace(/"/g, '""')
         ]);
     });
     const csv = rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n');

@@ -308,6 +308,8 @@ function exportMeetingMarkdown() {
     if (meetingData.keyPoints?.length) {
         md += `## Key Points\n\n${meetingData.keyPoints.map(p => `- ${p}`).join('\n')}\n\n`;
     }
+    const notes = MTLib.notesMarkdown(meetingData);
+    if (notes) md += `## My Notes\n\n${notes}\n\n`;
     downloadBlob(md, `${title.replace(/\s+/g, '_')}_${ts}.md`, 'text/markdown');
     showToast('Exported markdown!', 'success');
 }
