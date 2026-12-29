@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Breeze-ASR-25 bench</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+    .bench { max-width: 1000px; margin: 0 auto; padding: 20px 16px 48px; }
+    .bench h1 { font-size: 1.4rem; }
+    .bench h2 { font-size: 1rem; margin-bottom: 8px; }
+    .card-b { background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; margin-top: 14px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+    .bench select, .bench input[type=text], .bench button { font: inherit; padding: 6px 10px; border: 1px solid var(--border);
+        border-radius: var(--radius-sm); background: var(--bg-primary); color: var(--text-primary); max-width: 100%; }
+    .bench button { cursor: pointer; }
+    .bench button.go { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    .bench button:disabled, .bench select:disabled, .bench input:disabled { opacity: .5; cursor: not-allowed; }
+    .note { color: var(--text-muted); font-size: .85rem; margin-top: 6px; }
+    .bad { color: var(--danger); font-weight: 600; }
+    .good { color: var(--success); font-weight: 600; }
+    .bench progress { width: 100%; margin-top: 8px; }
+    .scroll { overflow-x: auto; }
+    .bench table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: 8px; }
+    .bench th, .bench td { border-top: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+    .bench td.text { width: 40%; min-width: 180px; overflow-wrap: anywhere; }
+    .bench mark { background: var(--warning-light); color: inherit; }
+    #total { font-size: 1.3rem; font-weight: 700; }
+    .bench [hidden] { display: none; }   /* .row's flex would otherwise win */
+</style>
+</head>
+<body>
+<main class="bench">
+    <h1>Breeze-ASR-25 speed test</h1>
+    <p class="note">Runs the speech model on this computer. No audio or text leaves it, and nothing is saved to your meetings.
+        Pass = 2× real time or faster.</p>
+
+    <section class="card-b">
+        <h2>1. This computer (WebGPU)</h2>
+        <div id="gpu">Checking…</div>
+    </section>
+
+    <section class="card-b">
+        <h2>2. Model</h2>
+        <div class="row">
+            <select id="model" aria-label="Model"></select>
+            <select id="language" aria-label="Spoken language">
+                <option value="zh">Language: Chinese (with English terms)</option>
+                <option value="en">Language: English</option>
+            </select>
+        </div>
+        <p class="note" id="modelNote"></p>
+        <div class="row">
+            <span id="cacheInfo" class="note"></span>
+            <button id="clear" type="button">Clear downloaded model</button>
+        </div>
+    </section>
+
+    <section class="card-b">
+        <h2>3. Audio</h2>
+        <div class="row">
+            <label><input type="radio" name="source" value="meeting" checked> Kept meeting</label>
+            <label><input type="radio" name="source" value="wav"> WAV file</label>
+        </div>
+        <div class="row" id="meetingRow">
+            <select id="meeting" aria-label="Meeting"></select>
+            <button id="refresh" type="button">Refresh list</button>
+        </div>
+        <div class="row" id="wavRow" hidden><input type="file" id="wav" accept=".wav,audio/wav" aria-label="WAV file"></div>
+        <p class="note" id="audioNote"></p>
+        <div class="row">
+            <label>Start at (min:sec) <input type="text" id="start" value="0:00" size="8"></label>
+            <label>Length (minutes) <input type="text" id="length" value="5" size="4" inputmode="decimal"></label>
+        </div>
+    </section>
+
+    <section class="card-b">
+        <h2>4. Run</h2>
+        <div class="row">
+            <button id="run" type="button" class="go">Run</button>
+            <button id="stop" type="button" disabled>Stop</button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+        <progress id="bar" max="100" value="0" hidden></progress>
+        <p class="note" id="loadInfo"></p>
+        <p id="total"></p>
+        <label><input type="checkbox" id="diff"> Highlight differences (Traditional and Simplified count as the same)</label>
+        <div class="scroll">
+            <table>
+                <thead><tr><th>Time</th><th>Breeze</th><th>Clean transcript (Groq)</th><th>Speed</th></tr></thead>
+                <tbody id="rows"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<script src="../js/lib/audio-lib.js"></script>
+<script src="../js/lib/zh-fold.js"></script>
+<script src="breeze-bench-lib.js"></script>
+<script>
+'use strict';
+const B = BreezeBench;
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const IS_BETA = /\/beta\//.test(location.pathname) || params.has('beta');   // same rule as js/core.js
+const DB_NAME = IS_BETA ? 'MeetingNotesAI-beta' : 'MeetingNotesAI';
+const AUDIO_DB_NAME = DB_NAME + '-audio';
+const CACHE = 'transformers-cache';
+
+// Sizes are the .onnx files at the pinned revision; they drive the free-space check and the progress bar.
+const Q4 = { encoder_model: 'q4', decoder_model_merged: 'q4' };
+const MODELS = [
+    { key: 'markno5', label: 'Breeze (markno5), graphics chip — 1.22 GB', id: 'markno5/Breeze-ASR-25-ONNX',
+      revision: '0b36e70f4eeb88a5c0c14124cdf530511bb222e3', device: 'webgpu', dtype: Q4,
+      files: { 'onnx/encoder_model_q4.onnx': 424255901, 'onnx/decoder_model_merged_q4.onnx': 798074461 } },
+    { key: 'bob', label: 'Breeze (bob6678493), graphics chip — 1.26 GB', id: 'bob6678493/Breeze-ASR-25-web',
+      revision: 'f4ddfb6f75c2625888f508c1ee7e9980777a09c1', device: 'webgpu', dtype: Q4,
+      files: { 'onnx/encoder_model_q4.onnx': 424413343, 'onnx/decoder_model_merged_q4.onnx': 839399510 } },
+    { key: 'cpu', label: 'CPU (slow): only 1 minute — 1.82 GB', id: 'markno5/Breeze-ASR-25-ONNX',
+      revision: '0b36e70f4eeb88a5c0c14124cdf530511bb222e3', device: 'wasm', dtype: 'q8', capSeconds: 60,
+      files: { 'onnx/encoder_model_quantized.onnx': 644688269, 'onnx/decoder_model_merged_quantized.onnx': 1179665699 } },
+];
+// Test override: the same code path with a ~41 MB model, so the page can be checked without the big download.
+const TINY = 'onnx-community/whisper-tiny';
+const tinyOverride = params.get('model') === TINY;
+if (tinyOverride) {
+    MODELS.length = 0;
+    MODELS.push({ key: 'tiny', label: 'TEST: whisper-tiny on CPU — 41 MB', id: TINY, revision: null, device: 'wasm', dtype: 'q8',
+        files: { 'onnx/encoder_model_quantized.onnx': 10124990, 'onnx/decoder_model_merged_quantized.onnx': 30719241 } });
+}
+
+const mb = bytes => `${Math.round(bytes / 1e6).toLocaleString('en-US')} MB`;
+const model = () => MODELS.find(m => m.key === $('model').value) || MODELS[0];
+const total = m => Object.values(m.files).reduce((a, b) => a + b, 0);
+const source = () => document.querySelector('input[name=source]:checked').value;
+
+function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+}
+function status(text, className = '') { $('status').textContent = text; $('status').className = className; }
+
+// ---------- WebGPU ----------
+async function checkGpu() {
+    const lines = [];
+    let adapter = null, problem = '';
+    if (!navigator.gpu) problem = 'This browser has no WebGPU, so the graphics-chip options are off. Use a recent Chrome or Edge.';
+    else {
+        try { adapter = await navigator.gpu.requestAdapter(); } catch (e) { console.warn(e); }
+        if (!adapter) problem = 'WebGPU is there but no graphics adapter is available, so the graphics-chip options are off.';
+    }
+    lines.push(['navigator.gpu', navigator.gpu ? 'yes' : 'no']);
+    if (adapter) {
+        const i = adapter.info || {};
+        lines.push(['Adapter', [i.vendor, i.architecture, i.device, i.description].filter(Boolean).join(' · ') || 'not reported']);
+        lines.push(['shader-f16', adapter.features.has('shader-f16') ? 'yes' : 'no']);
+        lines.push(['maxBufferSize', mb(adapter.limits.maxBufferSize)]);
+        lines.push(['maxStorageBufferBindingSize', mb(adapter.limits.maxStorageBufferBindingSize)]);
+    }
+    $('gpu').replaceChildren(...lines.map(([k, v]) => el('div', `${k}: ${v}`)), ...(problem ? [el('div', problem, 'bad')] : []));
+    for (const m of MODELS) {
+        if (m.device === 'webgpu' && !adapter) $('model').querySelector(`option[value="${m.key}"]`).disabled = true;
+    }
+    if (!adapter && model().device === 'webgpu') $('model').value = 'cpu';
+    modelChanged();
+}
+
+// ---------- Model cache ----------
+const belongsTo = (url, id) => url.includes(`/${id}/resolve/`);
+
+async function cacheEntries() {
+    if (!('caches' in window) || !(await caches.has(CACHE))) return [];
+    const cache = await caches.open(CACHE);
+    const out = [];
+    for (const request of await cache.keys()) {
+        const res = await cache.match(request);
+        if (!res) continue;
+        const size = Number(res.headers.get('content-length')) || (await res.blob()).size;
+        out.push({ url: request.url, size });
+    }
+    return out;
+}
+
+// Bytes of the selected model still to download.
+async function missingBytes(m) {
+    const urls = (await cacheEntries()).map(e => e.url);
+    return Object.entries(m.files).reduce((n, [file, size]) =>
+        n + (urls.some(u => belongsTo(u, m.id) && (!m.revision || u.includes(m.revision)) && u.endsWith('/' + file)) ? 0 : size), 0);
+}
+
+async function showCache() {
+    const m = model();
+    const all = await cacheEntries();
+    const mine = all.filter(e => belongsTo(e.url, m.id)).reduce((n, e) => n + e.size, 0);
+    const everything = all.reduce((n, e) => n + e.size, 0);
+    $('cacheInfo').textContent = `On this computer: this model ${mb(mine)}; all downloaded models ${mb(everything)}.`;
+    $('clear').disabled = !!run || !mine;
+}
+
+async function clearModel() {
+    const m = model();
+    if (!confirm(`Delete the downloaded files of ${m.id}? They would have to be downloaded again.`)) return;
+    const cache = await caches.open(CACHE);
+    for (const request of await cache.keys()) if (belongsTo(request.url, m.id)) await cache.delete(request);
+    await showCache();
+    status('Model files deleted.');
+}
+
+let lengthBeforeCap = null;   // restored when a model without a cap is chosen again
+
+function modelChanged() {
+    const m = model();
+    $('modelNote').textContent = m.device === 'webgpu' ? `${m.id} @ ${m.revision.slice(0, 7)}, q4 on the graphics chip.`
+        : m.capSeconds ? 'Runs on the processor: probably slower than real time, and may run out of memory. Limited to 1 minute of audio.'
+        : 'Test model on the processor. Its text is not representative of Breeze.';
+    if (m.capSeconds && Number($('length').value) * 60 > m.capSeconds) {
+        lengthBeforeCap = $('length').value;
+        $('length').value = String(m.capSeconds / 60);
+    } else if (!m.capSeconds && lengthBeforeCap != null) {
+        $('length').value = lengthBeforeCap;
+        lengthBeforeCap = null;
+    }
+    showCache().catch(e => console.warn(e));
+}
+
+// ---------- Databases (read-only, never created) ----------
+// Returns null if the database does not exist. No version is given, so an existing one is never upgraded.
+async function openExisting(name) {
+    if (indexedDB.databases && !(await indexedDB.databases()).some(d => d.name === name)) return null;
+    return new Promise(resolve => {
+        const req = indexedDB.open(name);
+        req.onupgradeneeded = () => req.transaction.abort();   // it did not exist: undo the creation
+        req.onsuccess = () => { const db = req.result; db.onversionchange = () => db.close(); resolve(db); };
+        req.onerror = e => { e.preventDefault(); resolve(null); };
+    });
+}
+
+function dbGet(db, store, method, key) {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction(store, 'readonly').objectStore(store)[method](key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+let meetings = [];
+
+async function loadMeetings() {
+    const keep = $('meeting').value;
+    meetings = [];
+    let audioDb = null, db = null;
+    try {
+        audioDb = await openExisting(AUDIO_DB_NAME);
+        db = await openExisting(DB_NAME);
+        if (audioDb && db && audioDb.objectStoreNames.contains('index') && db.objectStoreNames.contains('meetings')) {
+            const byId = new Map();
+            for (const r of await dbGet(audioDb, 'index', 'getAll')) {
+                if (!byId.has(r.meetingId)) byId.set(r.meetingId, []);
+                byId.get(r.meetingId).push(r);
+            }
+            for (const [id, records] of byId) {
+                const record = await dbGet(db, 'meetings', 'get', id);
+                if (!record) continue;
+                records.sort((a, b) => a.seq - b.seq);
+                meetings.push({ id, records, title: record.title || 'Untitled meeting', timestamp: record.timestamp || 0,
+                    clean: record.cleanTranscript?.length ? record.cleanTranscript : null });
+            }
+        }
+    } finally {
+        audioDb?.close();
+        db?.close();
+    }
+    meetings.sort((a, b) => b.timestamp - a.timestamp);
+    $('meeting').replaceChildren(...meetings.map(m => {
+        const seconds = m.records.reduce((n, r) => n + r.samples, 0) / MTAudio.SAMPLE_RATE;
+        const o = el('option', `${m.title} — ${new Date(m.timestamp).toLocaleString()} — ${B.formatClock(seconds)} audio${m.clean ? '' : ' — no clean transcript'}`);
+        o.value = String(meetings.indexOf(m));
+        return o;
+    }));
+    const again = meetings.findIndex(m => m.id === keep);
+    if (again >= 0) $('meeting').value = String(again);
+    meetingChanged();
+}
+
+const selectedMeeting = () => meetings[Number($('meeting').value)] || null;
+
+function meetingChanged() {
+    const m = selectedMeeting();
+    $('audioNote').textContent = source() === 'wav' ? 'A WAV file has no clean transcript to compare with.'
+        : !m ? `No meetings with audio (${IS_BETA ? 'beta' : 'main'} app storage).`
+        : m.clean ? 'This meeting has a clean transcript to compare with.' : 'This meeting has no clean transcript; only the Breeze text will show.';
+    if (m && source() === 'meeting') $('start').value = B.formatClock(m.records[0].startSeconds || 0);
+}
+
+// ---------- Audio ----------
+// Returns { pieces: [{startSeconds, endSeconds, load() -> Int16Array|null}], clean, close() }.
+async function meetingAudio(from, length) {
+    const m = selectedMeeting();
+    if (!m) throw new Error('No meeting with audio is selected.');
+    const db = await openExisting(AUDIO_DB_NAME);
+    if (!db) throw new Error('The meeting audio is gone. Refresh the list.');
+    const pieces = B.piecesInRange(m.records, from, from + length).map(p => ({ ...p, load: async () => {
+        const row = await dbGet(db, 'chunks', 'get', [m.id, p.seq]);
+        return row ? new Int16Array(row.pcm).subarray(p.offset, p.offset + p.count) : null;
+    } }));
+    return { pieces, clean: m.clean, close: () => db.close() };
+}
+
+async function wavAudio(from, length) {
+    const file = $('wav').files[0];
+    if (!file) throw new Error('Choose a WAV file first.');
+    // decodeAudioData resamples to the context's 16 kHz.
+    const decoded = await new OfflineAudioContext(1, 1, MTAudio.SAMPLE_RATE).decodeAudioData(await file.arrayBuffer());
+    const mono = new Float32Array(decoded.length);
+    for (let c = 0; c < decoded.numberOfChannels; c++) {
+        const data = decoded.getChannelData(c);
+        for (let i = 0; i < mono.length; i++) mono[i] += data[i] / decoded.numberOfChannels;
+    }
+    const pcm = MTAudio.floatToInt16(mono);
+    const size = 30 * MTAudio.SAMPLE_RATE;
+    const records = [];
+    for (let i = 0; i * size < pcm.length; i++) records.push({ seq: i, startSeconds: i * 30, samples: Math.min(size, pcm.length - i * size) });
+    const pieces = B.piecesInRange(records, from, from + length).map(p => ({ ...p,
+        load: async () => pcm.subarray(p.seq * size + p.offset, p.seq * size + p.offset + p.count) }));
+    return { pieces, clean: null, close() {} };
+}
+
+// Same rule as the app's chunker (BUGLOG A1): at least 3 voiced 100 ms frames, else the model invents text.
+function isVoiced(pcm) {
+    let voiced = 0;
+    for (let i = 0; i < pcm.length; i += MTAudio.FRAME_SAMPLES) {
+        if (MTAudio.frameRms(pcm.subarray(i, i + MTAudio.FRAME_SAMPLES)) >= MTAudio.VOICED_RMS && ++voiced >= 3) return true;
+    }
+    return false;
+}
+
+// ---------- Results ----------
+let results = [];   // { from, to, breeze, clean, silent, speed }
+
+function marked(cell, text, flags) {
+    const chars = Array.from(text);
+    for (let i = 0; i < chars.length;) {
+        let j = i + 1;
+        while (j < chars.length && !!flags[j] === !!flags[i]) j++;
+        const part = chars.slice(i, j).join('');
+        cell.append(flags[i] ? el('mark', part) : part);
+        i = j;
+    }
+}
+
+function renderRows() {
+    const highlight = $('diff').checked;
+    $('rows').replaceChildren(...results.map(r => {
+        const tr = el('tr');
+        const time = el('td', `${B.formatClock(r.from)}–${B.formatClock(r.to)}`);
+        const breeze = el('td', null, 'text'), clean = el('td', null, 'text');
+        const speedCell = el('td', r.silent ? '—' : r.speed ? `${r.speed.toFixed(2)}×` : '…');
+        const cleanText = r.clean == null ? '' : r.clean;
+        if (highlight && r.breeze && cleanText) {
+            const d = B.diffTexts(r.breeze, cleanText, MTZhFold.foldToSimplified);
+            marked(breeze, r.breeze, d.aDiff);
+            marked(clean, cleanText, d.bDiff);
+            if (d.score != null) speedCell.append(el('div', `${Math.round(d.score * 100)}% same`, 'note'));
+        } else {
+            breeze.textContent = r.silent ? '(silent — skipped)' : r.breeze ?? '…';
+            clean.textContent = r.clean == null ? 'no clean transcript' : cleanText || '(nothing in this time range)';
+        }
+        tr.append(time, breeze, clean, speedCell);
+        return tr;
+    }));
+}
+
+function showTotal(audio, wall, done) {
+    const x = B.speed(audio, wall);
+    if (x == null) { $('total').textContent = ''; return; }
+    $('total').textContent = `${x.toFixed(2)}× real time (${audio.toFixed(0)} s of audio in ${wall.toFixed(0)} s)`
+        + (done ? (x >= B.PASS_SPEED ? ' — PASS' : ' — below the 2× pass mark') : '');
+    $('total').className = done ? (x >= B.PASS_SPEED ? 'good' : 'bad') : '';
+}
+
+// ---------- Run ----------
+let run = null;   // { worker, waiting: {resolve, reject}, stopped }
+
+function setBusy(busy) {
+    for (const id of ['model', 'language', 'meeting', 'refresh', 'wav', 'start', 'length', 'run', 'clear']) $(id).disabled = busy;
+    for (const r of document.querySelectorAll('input[name=source]')) r.disabled = busy;
+    $('stop').disabled = !busy;
+}
+
+// One request to the worker at a time; `type` is the reply that settles it.
+function ask(current, message, type, transfer = []) {
+    return new Promise((resolve, reject) => {
+        current.waiting = { type, resolve, reject };
+        current.worker.postMessage(message, transfer);
+    });
+}
+
+function startWorker(current, onProgress) {
+    current.worker = new Worker('breeze-bench-worker.js', { type: 'module' });
+    current.worker.onmessage = ({ data }) => {
+        if (data.type === 'progress') onProgress(data);
+        else if (data.type === 'error') current.waiting?.reject(new Error(data.message));
+        else if (data.type === current.waiting?.type) current.waiting.resolve(data);
+    };
+    current.worker.onerror = e => current.waiting?.reject(new Error(e.message || 'The model worker could not start (no network to the CDN?).'));
+}
+
+async function start() {
+    const m = model();
+    const from = B.parseClock($('start').value);
+    const minutes = Number($('length').value);
+    if (from == null) return status('Start time must look like 2:30.', 'bad');
+    if (!(minutes > 0)) return status('Length must be a number of minutes above 0.', 'bad');
+    const length = B.capSeconds(minutes * 60, m.capSeconds);
+
+    const current = run = { worker: null, waiting: null, stopped: false };
+    const guard = () => { if (current.stopped) throw new Error('stopped'); };
+    let audio = null;
+    setBusy(true);
+    results = [];
+    renderRows();
+    showTotal(0, 0);
+    $('loadInfo').textContent = '';
+    try {
+        status('Reading the audio…');
+        audio = await (source() === 'wav' ? wavAudio(from, length) : meetingAudio(from, length));
+        if (!audio.pieces.length) throw new Error('There is no audio in that time range.');
+
+        const missing = await missingBytes(m);
+        if (missing) {
+            const estimate = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
+            const check = B.spaceCheck(missing, estimate);
+            const numbers = `download ${mb(missing)} + ${mb(B.STOP_FREE_BYTES + B.MARGIN_BYTES)} spare (500 MiB kept free for recordings, 300 MiB margin) = ${mb(check.need)} needed, `
+                + (check.free == null ? 'free space unknown' : `${mb(check.free)} free`);
+            if (!check.ok) throw new Error(`Not enough browser storage, so nothing was downloaded: ${numbers}.`);
+            $('loadInfo').textContent = `Storage check passed: ${numbers}.`;
+            if (navigator.storage.persist) await navigator.storage.persist().catch(() => false);
+            guard();
+            if (!confirm(`Download ${mb(missing)} for this model?\n\nIt is kept on this computer. If the download is interrupted, the file being downloaded starts again from the beginning.`)) {
+                throw new Error('Download cancelled.');
+            }
+        }
+        guard();
+
+        status(missing ? 'Downloading the model… (an interrupted download restarts that file from the beginning)' : 'Loading the model…');
+        const loaded = {};
+        const all = total(m);
+        const t0 = performance.now();
+        let downloadedAt = null;
+        $('bar').hidden = false;
+        $('bar').value = 0;
+        startWorker(current, p => {
+            const file = Object.keys(m.files).find(f => f === p.file || f.endsWith('/' + p.file));
+            if (!file) return;
+            loaded[file] = p.loaded;
+            const sum = Object.values(loaded).reduce((a, b) => a + b, 0);
+            const percent = Math.min(100, sum / all * 100);
+            $('bar').value = percent;
+            status(`${missing ? 'Downloading' : 'Reading'} model: ${mb(sum)} of ${mb(all)} (${percent.toFixed(0)}%)`);
+            if (sum >= all && downloadedAt == null) { downloadedAt = performance.now(); status('Preparing the model…'); }
+        });
+        await ask(current, { type: 'load', model: m.id, revision: m.revision, device: m.device, dtype: m.dtype }, 'ready');
+        $('bar').hidden = true;
+        const readySeconds = (performance.now() - t0) / 1000;
+        const still = await missingBytes(m);
+        $('loadInfo').textContent = (missing && downloadedAt ? `Download took ${((downloadedAt - t0) / 1000).toFixed(1)} s. ` : missing ? '' : 'Already downloaded. ')
+            + `Model ready in ${readySeconds.toFixed(1)} s.` + (still ? ' Warning: the browser could not keep the model, so it will download again next time.' : '');
+        await showCache();
+
+        let audioSum = 0, wallSum = 0;
+        for (let i = 0; i < audio.pieces.length; i++) {
+            guard();
+            const p = audio.pieces[i];
+            status(`Transcribing piece ${i + 1} of ${audio.pieces.length}…`);
+            const pcm = await p.load();
+            const cleanRows = audio.clean && B.cleanSegmentsIn(audio.clean, p.startSeconds, p.endSeconds);
+            const row = { from: p.startSeconds, to: p.endSeconds, breeze: null, silent: false, speed: null,
+                clean: cleanRows && cleanRows.map(s => s.corrected || s.original || '').join(' ') };
+            results.push(row);
+            if (!pcm) { row.breeze = '(audio piece missing)'; renderRows(); continue; }
+            if (!isVoiced(pcm)) { row.silent = true; row.breeze = ''; renderRows(); continue; }
+            renderRows();
+            guard();
+            const data = MTAudio.int16ToFloat32(pcm);
+            const seconds = data.length / MTAudio.SAMPLE_RATE;
+            const reply = await ask(current, { type: 'transcribe', id: i, audio: data, language: $('language').value }, 'result', [data.buffer]);
+            row.breeze = reply.text;
+            row.speed = B.speed(seconds, reply.wallSeconds);
+            audioSum += seconds;
+            wallSum += reply.wallSeconds;
+            renderRows();
+            showTotal(audioSum, wallSum);
+        }
+        showTotal(audioSum, wallSum, true);
+        status(audioSum ? 'Done.' : 'Done: every piece was silent, so there is no speed to report.', audioSum ? 'good' : '');
+    } catch (e) {
+        if (current.stopped) status('Stopped.');
+        else { console.warn(e); status(e.message || String(e), 'bad'); }
+    } finally {
+        current.worker?.terminate();   // frees the model's memory
+        audio?.close();
+        run = null;
+        $('bar').hidden = true;
+        setBusy(false);
+        showCache().catch(e => console.warn(e));
+    }
+}
+
+function stop() {
+    if (!run) return;
+    run.stopped = true;
+    run.worker?.terminate();
+    run.waiting?.reject(new Error('stopped'));
+}
+
+// ---------- Start-up ----------
+try {
+    const theme = localStorage.getItem((IS_BETA ? 'beta:' : '') + 'theme');
+    if (theme) document.documentElement.setAttribute('data-theme', theme);
+} catch (e) { /* storage blocked */ }
+$('model').replaceChildren(...MODELS.map(m => { const o = el('option', m.label); o.value = m.key; return o; }));
+$('model').addEventListener('change', modelChanged);
+$('meeting').addEventListener('change', meetingChanged);
+$('refresh').addEventListener('click', () => loadMeetings().catch(e => status(e.message, 'bad')));
+$('clear').addEventListener('click', () => clearModel().catch(e => status(e.message, 'bad')));
+$('diff').addEventListener('change', renderRows);
+$('run').addEventListener('click', start);
+$('stop').addEventListener('click', stop);
+for (const r of document.querySelectorAll('input[name=source]')) {
+    r.addEventListener('change', () => {
+        $('meetingRow').hidden = source() !== 'meeting';
+        $('wavRow').hidden = source() !== 'wav';
+        if (source() === 'wav') $('start').value = '0:00';
+        meetingChanged();
+    });
+}
+checkGpu();
+loadMeetings().catch(e => { console.warn(e); $('audioNote').textContent = 'Could not read the meetings: ' + e.message; });
+</script>
+</body>
+</html>
