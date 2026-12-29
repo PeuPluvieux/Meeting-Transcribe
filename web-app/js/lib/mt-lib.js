@@ -574,7 +574,66 @@
         return liveTranscriptOf(r) || [];
     }
 
-    const api = { parseNotesLines, mergeEnhancements, notesHash, enhanceState, notesMarkdown, renderNotes, nearestSegmentId, chunkByLines, enhanceTranscript,
+    // ==================== WHISPER HINT ====================
+    // Whisper reads about 224 tokens of prompt. The estimate runs low on acronym lists, so fill to 200.
+    const WHISPER_TOKEN_BUDGET = 200;
+    const WHISPER_HEAD = 'MiTAC Computing Technology QA/OQC meeting. Conducted in Taiwanese Mandarin (台灣中文) and English. Speakers frequently switch languages mid-sentence. Transcribe ALL speech — use Traditional Chinese characters (繁體中文) for Mandarin, keep English as-is. Preserve these terms exactly: ';
+    const WHISPER_TAIL = '. Do not translate. Common patterns: "OQC 這邊發現", "DPPM 超標", "NCR 要開", "這個 PN 的 issue".';
+    const WHISPER_BUILTIN_TERMS = ['OQC', 'IPQC', 'DPPM', 'MDI', 'NCR', 'CAPA', 'FAI', 'BMC', 'iDRAC', 'PTU', 'PN', 'SN', 'ZOU', 'HOU'];
+    const CJK_CHARS = /[\u3000-\u9fff\uac00-\ud7a3\uf900-\ufaff\uff00-\uffef\u{20000}-\u{3ffff}]/gu;
+    const cjkCount = s => (s.match(CJK_CHARS) || []).length;
+
+    // CJK is about 2 tokens a character, everything else about 4 characters a token.
+    function estimateTokens(str) {
+        const s = String(str || '');
+        const cjk = cjkCount(s);
+        return Math.ceil(cjk * 2 + ([...s].length - cjk) / 4);
+    }
+
+    // Returns { prompt ('' = send none), terms, tokens, skipped (too long), kbTerms (how many are yours) }.
+    function buildWhisperPrompt(kb, sourceLang, { kbOff = false, autoCorrectOn = true } = {}) {
+        const mixed = String(sourceLang || '').includes('+');
+        const wrap = list => mixed ? WHISPER_HEAD + list.join(', ') + WHISPER_TAIL : list.join(', ');
+        const terms = [];
+        const seen = new Set();
+        let skipped = 0;
+        const add = term => {
+            if (estimateTokens(wrap([...terms, term])) > WHISPER_TOKEN_BUDGET) return false;
+            terms.push(term);
+            return true;
+        };
+        const mine = (!kbOff && autoCorrectOn && Array.isArray(kb?.corrections)) ? [...kb.corrections] : [];
+        mine.sort((a, b) => (b?.useCount || 0) - (a?.useCount || 0) || String(b?.created || '').localeCompare(String(a?.created || '')));
+        for (const c of mine) {
+            const term = String(c?.correct || '').replace(/\s+/g, ' ').trim();
+            const key = term.toLowerCase();
+            if (!term || seen.has(key)) continue;
+            seen.add(key);
+            if (term.length > 30 || cjkCount(term) > 12) { skipped++; continue; }
+            add(term);
+        }
+        const kbTerms = terms.length;
+        // Single-language mode never had a built-in hint: it gets a prompt only for your own terms.
+        if (mixed) {
+            const have = new Set(terms.map(x => x.toLowerCase()));
+            // With none of yours, this is exactly the default prompt.
+            for (const term of WHISPER_BUILTIN_TERMS) if (!have.has(term.toLowerCase())) add(term);
+        }
+        const prompt = (mixed || terms.length) ? wrap(terms) : '';
+        return { prompt, terms, tokens: estimateTokens(prompt), skipped, kbTerms };
+    }
+
+    // A correction was applied: count it on the stored entries themselves, so it is saved.
+    function bumpUseCounts(corrections, ids) {
+        const hit = new Set(ids);
+        let changed = false;
+        for (const c of corrections || []) {
+            if (hit.has(c.id)) { c.useCount = (c.useCount || 0) + 1; changed = true; }
+        }
+        return changed;
+    }
+
+    const api = { estimateTokens, buildWhisperPrompt, bumpUseCounts, parseNotesLines, mergeEnhancements, notesHash, enhanceState, notesMarkdown, renderNotes, nearestSegmentId, chunkByLines, enhanceTranscript,
         monthKey, libraryFileName, parseMonthBlocks, buildMonthMarkdown,
         localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,
         keyFingerprint, namespacedStorage, copyMainSettings, parseDurationMs, retryDelayMs, retryHintFromMessage, parseJsonLoose, groupForMerge, isRetryableGroq400, DRAFT_VERSION, buildDraft, isRecoverableDraft, insertSegmentSorted, rebuildFullTranscript,

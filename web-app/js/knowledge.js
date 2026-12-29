@@ -26,6 +26,20 @@ function updateKBStats() {
     const kb = getKnowledgeBase();
     const el = document.getElementById('kbStatsText');
     if (el) el.textContent = kb.corrections.length + ' correction' + (kb.corrections.length !== 1 ? 's' : '') + ' learned';
+    renderKbWhisperInfo();
+}
+
+function isAutoCorrectOn() { return document.getElementById('autoCorrectEnabled')?.checked ?? true; }
+
+// "Terms sent to Whisper: N (≈x/224)" in the Knowledge Base window.
+function renderKbWhisperInfo() {
+    const el = document.getElementById('kbWhisperInfo');
+    if (!el) return;
+    if (!isAutoCorrectOn()) { el.textContent = t('kbWhisperOffSetting'); return; }
+    if (_kbPromptOff) { el.textContent = t('kbWhisperOffRejected'); return; }
+    const hint = whisperHint(appStorage.getItem('source_lang') || 'en-US');
+    el.textContent = t('kbWhisperSent').replace('{n}', hint.terms.length).replace('{x}', hint.tokens)
+        + (hint.skipped ? ' · ' + t('kbWhisperSkipped').replace('{n}', hint.skipped) : '');
 }
 
 function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -34,7 +48,7 @@ let _compiledKB = null;
 let _saveKBTimer = null;
 
 function applyKnowledgeBase(text) {
-    if (!(document.getElementById('autoCorrectEnabled')?.checked ?? true)) return text;
+    if (!isAutoCorrectOn()) return text;
     const kb = getKnowledgeBase();
     if (!kb.corrections.length) return text;
 
@@ -54,15 +68,16 @@ function applyKnowledgeBase(text) {
     }
 
     let corrected = text;
-    let changed = false;
+    const used = [];
     _compiledKB.corrections.forEach(c => {
         const before = corrected;
         corrected = corrected.replace(c.regex, c.correct);
-        if (before !== corrected) { c.useCount = (c.useCount || 0) + 1; changed = true; }
+        if (before !== corrected) used.push(c.id);
     });
-    if (changed) {
+    // Saved without touching kb.updated: a new count doesn't change the compiled patterns.
+    if (MTLib.bumpUseCounts(kb.corrections, used)) {
         clearTimeout(_saveKBTimer);
-        _saveKBTimer = setTimeout(() => saveKnowledgeBase(), 2000);
+        _saveKBTimer = setTimeout(() => appStorage.setItem(KB_STORAGE_KEY, JSON.stringify(knowledgeBase)), 2000);
     }
     return corrected;
 }
@@ -75,6 +90,7 @@ function closeKnowledgeManager() { document.getElementById('kbManagerModal').sty
 function filterKnowledgeBase() { renderKnowledgeList(); }
 
 function renderKnowledgeList() {
+    renderKbWhisperInfo();
     const container = document.getElementById('kbList');
     if (!container) return;
     const kb = getKnowledgeBase();

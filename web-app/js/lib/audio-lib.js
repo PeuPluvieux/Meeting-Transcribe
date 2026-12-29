@@ -126,6 +126,8 @@
         '字幕由amaraorg社区提供', '字幕由amaraorg社區提供', '請不吝點贊訂閱轉發打賞支持明鏡與點點欄目',
         '请不吝点赞订阅转发打赏支持明镜与点点栏目', '謝謝觀看', '感謝觀看', '谢谢观看', '字幕志願者', '字幕志愿者',
         'ご視聴ありがとうございました',
+        // Whisper reading its own prompt back on noise.
+        'preserve these terms exactly', 'transcribe all speech', 'do not translate', 'mitac computing technology qaoqc meeting',
     ];
     const _norm = s => String(s || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
     const _PHRASES = HALLUCINATION_PHRASES.map(_norm);
@@ -138,12 +140,16 @@
 
     const _CJK = /[　-鿿가-힯＀-￯]/;
     // Whisper verbose_json -> kept segments with their times. Same drop rules as the live filter.
-    function whisperSegments(data, { noSpeechProb = 0.6, onDrop = null } = {}) {
+    function whisperSegments(data, { noSpeechProb = 0.6, onDrop = null, promptEcho = '' } = {}) {
         if (!data || typeof data !== 'object') return [];
+        const sent = _norm(promptEcho);
+        // A piece of the prompt we sent. Short ones ("OQC") are real speech, so they stay.
+        const echoed = t => { const n = _norm(t); return n.length >= 12 && sent.includes(n); };
         if (!Array.isArray(data.segments)) {
             const t = String(data.text || '').trim();
             if (!t) return [];
             if (isHallucination(t)) { if (onDrop) onDrop(t, 'phrase'); return []; }
+            if (echoed(t)) { if (onDrop) onDrop(t, 'prompt_echo'); return []; }
             return [{ start: 0, end: Number(data.duration) || 0, text: t }];
         }
         const out = [];
@@ -158,6 +164,7 @@
             }
             if (!t) continue;
             if (isHallucination(t)) { if (onDrop) onDrop(t, 'phrase'); continue; }
+            if (echoed(t)) { if (onDrop) onDrop(t, 'prompt_echo'); continue; }
             out.push({ start: Number(s.start) || 0, end: Number(s.end) || 0, text: t });
         }
         return out;

@@ -471,16 +471,20 @@ async function transcribeLocalWhisper(blob, startSeconds, gen = _recordingGen, p
     }
 }
 
-function buildWhisperForm(blob, model, sourceLang) {
+// Set when Groq rejects a prompt holding your terms: the default hint is used until the page reloads.
+let _kbPromptOff = false;
+
+function whisperHint(sourceLang) {
+    return MTLib.buildWhisperPrompt(getKnowledgeBase(), sourceLang, { kbOff: _kbPromptOff, autoCorrectOn: isAutoCorrectOn() });
+}
+
+function buildWhisperForm(blob, model, sourceLang, hint = whisperHint(sourceLang)) {
     const formData = new FormData();
     formData.append('file', blob, blob.type === 'audio/wav' ? 'audio.wav' : 'audio.webm');
     formData.append('model', model);
     formData.append('response_format', 'verbose_json');   // per-segment no_speech_prob for the hallucination filter
-    if (sourceLang.includes('+')) {
-        formData.append('prompt', 'MiTAC Computing Technology QA/OQC meeting. Conducted in Taiwanese Mandarin (台灣中文) and English. Speakers frequently switch languages mid-sentence. Transcribe ALL speech — use Traditional Chinese characters (繁體中文) for Mandarin, keep English as-is. Preserve these terms exactly: OQC, IPQC, DPPM, MDI, NCR, CAPA, FAI, BMC, iDRAC, PTU, PN, SN, ZOU, HOU. Do not translate. Common patterns: "OQC 這邊發現", "DPPM 超標", "NCR 要開", "這個 PN 的 issue".');
-    } else {
-        formData.append('language', sourceLang.split('-')[0]);
-    }
+    if (!sourceLang.includes('+')) formData.append('language', sourceLang.split('-')[0]);
+    if (hint.prompt) formData.append('prompt', hint.prompt);
     return formData;
 }
 
@@ -504,12 +508,13 @@ async function groqWhisper(blob, groqKey, sourceLang, { audioSeconds = SYSTEM_AU
             // The clean pass yields to a recording: stop before spending quota, the caller retries later.
             if (shouldStop && shouldStop()) throw Object.assign(new Error('paused'), { name: 'CleanPassPaused' });
             groqQuota.noteSend(model);
+            const hint = whisperHint(sourceLang);
             let resp;
             try {
                 resp = await groqFetch('https://api.groq.com/openai/v1/audio/transcriptions', {
                     method: 'POST',
                     headers: { 'Authorization': 'Bearer ' + groqKey },
-                    body: buildWhisperForm(blob, model, sourceLang),
+                    body: buildWhisperForm(blob, model, sourceLang, hint),
                     signal: AbortSignal.timeout(timeoutMs)
                 });
             } catch (e) { lastErr = e; await sleep(1000 * (attempt + 1)); continue; } // network/timeout
@@ -519,7 +524,8 @@ async function groqWhisper(blob, groqKey, sourceLang, { audioSeconds = SYSTEM_AU
                 saveQuotaState();
                 const data = await resp.json();
                 const onDrop = (txt, why) => console.debug('[Whisper filter] dropped (' + why + '):', txt);
-                return segments ? MTAudio.whisperSegments(data, { onDrop }) : MTAudio.filterWhisperResult(data, { onDrop });
+                const opts = { onDrop, promptEcho: hint.prompt };
+                return segments ? MTAudio.whisperSegments(data, opts) : MTAudio.filterWhisperResult(data, opts);
             }
             const err = await resp.json().catch(() => ({}));
             groqQuota.noteResponse(model, resp.status, h => resp.headers.get(h),
@@ -531,6 +537,14 @@ async function groqWhisper(blob, groqKey, sourceLang, { audioSeconds = SYSTEM_AU
             if (resp.status === 401) {
                 if (!_groqKeyErrorShown) { _groqKeyErrorShown = true; showToast(t('groqKeyRejected'), 'error'); }
                 throw lastErr;
+            }
+            // Before the /model/ check: a prompt error may mention the model. hint.kbTerms is 0 once the
+            // KB prompt is off, so this can't loop; chunks already in flight retry too, with one toast.
+            if (resp.status === 400 && hint.kbTerms) {
+                console.warn('[WhisperHint] ' + (err.error?.message || 'HTTP 400 without a message'));
+                if (!_kbPromptOff) { _kbPromptOff = true; showToast(t('whisperHintRejected'), 'warning'); }
+                attempt--;   // the plain retry doesn't use up an attempt
+                continue;
             }
             if (resp.status === 404 || (resp.status === 400 && /model/i.test(lastErr.message))) break; // model retired → next
             throw lastErr;

@@ -966,6 +966,7 @@ body {
 .kb-toolbar select { padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font); font-size: .875rem; background: var(--bg-primary); }
 
 .kb-list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.kb-whisper-info { font-size: .8rem; color: var(--text-secondary); margin-bottom: 10px; }
 .kb-empty { color: var(--text-muted); font-style: italic; font-size: .875rem; text-align: center; padding: 24px; }
 
 .kb-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; background: var(--bg-secondary); }

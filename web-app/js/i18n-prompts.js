@@ -31,6 +31,10 @@ const UI_STRINGS = {
         clearTranscriptBtn: 'Clear',
         failedChunks: '⚠ {n} Audio Chunks Failed · Retry',
         groqKeyRejected: 'Groq key rejected — check it in Settings.',
+        whisperHintRejected: 'Groq rejected the hint with your terms, so the built-in hint is used until you reload.',
+        kbWhisperSent: 'Terms sent to Whisper: {n} (≈{x}/224)', kbWhisperSkipped: '{n} skipped (too long)',
+        kbWhisperOffSetting: 'Terms sent to Whisper: off (auto-correction is off)',
+        kbWhisperOffRejected: 'Terms sent to Whisper: off (Groq rejected them; reload to try again)',
         groqUsingBackup: 'Groq {model} is at its free limit (back in {wait}) — using the backup model.',
         groqLimitWait: 'Groq free limit reached — try again in {wait}.',
         otherTabRecording: 'Already recording in another tab of this app — stop it there first.',
@@ -156,6 +160,10 @@ const UI_STRINGS = {
         clearTranscriptBtn: '清除',
         failedChunks: '⚠ {n} 段音訊失敗 · 重試',
         groqKeyRejected: 'Groq 金鑰無效 — 請到設定檢查。',
+        whisperHintRejected: 'Groq 不接受含您詞彙的提示，重新整理頁面前改用內建提示。',
+        kbWhisperSent: '傳給 Whisper 的詞彙：{n}（約 {x}/224）', kbWhisperSkipped: '略過 {n} 個（太長）',
+        kbWhisperOffSetting: '傳給 Whisper 的詞彙：已關閉（自動校正未啟用）',
+        kbWhisperOffRejected: '傳給 Whisper 的詞彙：已關閉（Groq 不接受；重新整理頁面可再試）',
         groqUsingBackup: 'Groq {model} 已達免費額度（{wait} 後恢復）— 改用備用模型。',
         groqLimitWait: 'Groq 免費額度已用完 — 請於 {wait} 後再試。',
         otherTabRecording: '此應用程式已在另一個分頁錄音 — 請先在該分頁停止。',
@@ -328,6 +336,7 @@ function applyUiLanguage(lang) {
         else if (state === 'paused') statusText.textContent = s.statusPaused;
         else if (state === 'processing') statusText.textContent = s.statusProcessing;
     }
+    if (typeof renderKbWhisperInfo === 'function') renderKbWhisperInfo();
     if (IS_BETA) showBetaBanner();
 }
 

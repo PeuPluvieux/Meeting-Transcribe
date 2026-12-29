@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="AI-powered meeting transcription and summarization. Real-time mic transcription, system audio capture, multilingual translation, and smart summaries.">
     <title>Meeting Notes AI</title>
-    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.3">
+    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.4">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -650,6 +650,7 @@
                     </select>
                     <button class="btn btn-small btn-primary" onclick="openAddCorrectionDialog()">+ Add</button>
                 </div>
+                <div class="kb-whisper-info" id="kbWhisperInfo"></div>
                 <div class="kb-list" id="kbList"><p class="kb-empty">No corrections learned yet.</p></div>
             </div>
             <div class="modal-footer">
@@ -705,34 +706,34 @@
     </div>
     </main>
 
-    <script src="js/lib/zh-fold.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/lib/mt-lib.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/lib/quota-lib.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/lib/audio-lib.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/lib/zh-fold.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/lib/mt-lib.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/lib/quota-lib.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/lib/audio-lib.js?v=9.15.0-dev.4" defer></script>
     <!-- Classic scripts, one shared global scope; ORDER MATTERS (tests/load-order.test.js). -->
-    <script src="js/core.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/scheduler.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/i18n-prompts.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/capture.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/local-whisper.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/meeting-audio.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/audio-store.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/db.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/ai-library.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/translate.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/recording.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/summary.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/results.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/notes.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/settings.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/overlay.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/exports.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/ui-helpers.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/knowledge.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/speakers-editing.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/history.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/chunk-queue.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/clean-pass.js?v=9.15.0-dev.3" defer></script>
-    <script src="js/init.js?v=9.15.0-dev.3" defer></script>
+    <script src="js/core.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/scheduler.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/i18n-prompts.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/capture.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/local-whisper.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/meeting-audio.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/audio-store.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/db.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/ai-library.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/translate.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/recording.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/summary.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/results.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/notes.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/settings.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/overlay.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/exports.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/ui-helpers.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/knowledge.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/speakers-editing.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/history.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/chunk-queue.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/clean-pass.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/init.js?v=9.15.0-dev.4" defer></script>
 </body>
 </html>
