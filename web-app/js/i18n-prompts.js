@@ -12,7 +12,9 @@ const UI_STRINGS = {
         libLastWritten: 'Last written {time} · {file}', libWriteFailed: 'Could not write the file ({reason}). Trying again shortly.',
         libRebuilt: 'AI Library written.', libNothing: 'No meetings to write yet.', libNoFolder: 'Choose a folder first.', libChooseFailed: 'AI Library:',
         askAiTitle: 'Ask AI About This Meeting', btnAskClaude: 'Ask Claude', btnAskMiTAC: 'Ask MiTAC GPT', btnAskCopilot: 'Ask Copilot',
-        askAiHint: 'Ask: one quick question. Copies the whole meeting and opens a new chat; press Ctrl+V, then ask. Keep: saves the meeting as a file to add to your Claude Project or MiTAC GPT, so you can ask across many meetings later. Links: Settings → Ask AI links.',
+        tabActionsShort: 'Actions', tabNotesShort: 'Notes', btnAskClaudeShort: 'Claude', btnAskMiTACShort: 'MiTAC GPT', btnAskCopilotShort: 'Copilot',
+        btnAskMore: '⋯ More', btnAskHint: 'More info',
+        askAiHint: 'Ask: one quick question.', askAiHintMore: ' Copies the whole meeting and opens a new chat; press Ctrl+V, then ask. Keep: saves the meeting as a file to add to your Claude Project or MiTAC GPT, so you can ask across many meetings later. Links: Settings → Ask AI links.',
         askAiCopied: 'Copied. Paste it into {ai} (Ctrl+V) and ask your question.',
         askAiCopiedShort: 'Copied a shortened version (too long for {ai}). Paste it (Ctrl+V) and ask; use Ask Claude or Ask MiTAC GPT for the whole meeting.',
         askAiCopyFailed: 'Could not copy automatically. Copy the text below (Ctrl+C), then open {ai}.',
@@ -141,7 +143,9 @@ const UI_STRINGS = {
         libLastWritten: '最後寫入 {time} · {file}', libWriteFailed: '無法寫入檔案（{reason}），稍後會再試。',
         libRebuilt: 'AI 資料庫已寫入。', libNothing: '目前沒有可寫入的會議。', libNoFolder: '請先選擇資料夾。', libChooseFailed: 'AI 資料庫：',
         askAiTitle: '詢問 AI 這場會議', btnAskClaude: '問 Claude', btnAskMiTAC: '問 MiTAC GPT', btnAskCopilot: '問 Copilot',
-        askAiHint: '詢問：問一個快速問題。複製整場會議並開新對話，按 Ctrl+V 貼上後提問。保存：把會議存成檔案，加入你的 Claude Project 或 MiTAC GPT，之後可跨多場會議提問。連結：設定 → Ask AI 連結。',
+        tabActionsShort: '行動', tabNotesShort: '筆記', btnAskClaudeShort: 'Claude', btnAskMiTACShort: 'MiTAC GPT', btnAskCopilotShort: 'Copilot',
+        btnAskMore: '⋯ 更多', btnAskHint: '更多說明',
+        askAiHint: '詢問：問一個快速問題。', askAiHintMore: '複製整場會議並開新對話，按 Ctrl+V 貼上後提問。保存：把會議存成檔案，加入你的 Claude Project 或 MiTAC GPT，之後可跨多場會議提問。連結：設定 → Ask AI 連結。',
         askAiCopied: '已複製。貼到 {ai}（Ctrl+V）後輸入問題。',
         askAiCopiedShort: '已複製精簡版（對 {ai} 太長）。貼上（Ctrl+V）後提問；完整會議請用 問 Claude 或 問 MiTAC GPT。',
         askAiCopyFailed: '無法自動複製。請複製下方文字（Ctrl+C），再開啟 {ai}。',
@@ -271,8 +275,9 @@ function applyUiLanguage(lang) {
     set('headerTitle', s.headerTitle);
     set('tabTranscript', s.tabTranscript);
     set('tabSummary', s.tabSummary);
-    set('tabActions', s.tabActions);
-    ['tabNotes', 'notesTabHeader', 'notesBoxHeader'].forEach(id => set(id, s[id]));
+    // Full + short labels; CSS shows the short one on phones.
+    ['tabActions', 'tabNotes', 'btnAskClaude', 'btnAskMiTAC', 'btnAskCopilot'].forEach(id => { set(id + 'Full', s[id]); set(id + 'Short', s[id + 'Short']); });
+    ['notesTabHeader', 'notesBoxHeader'].forEach(id => set(id, s[id]));
     set('btnNotesEdit', s.notesEdit);
     set('btnNotesSave', s.notesSave);
     set('btnNotesCancel', s.notesCancel);
@@ -282,7 +287,7 @@ function applyUiLanguage(lang) {
     set('labelTranslateTo', s.labelTranslateTo);
     set('btnSaveClaude', s.btnSaveClaude);
     set('btnSaveMiTAC', s.btnSaveMiTAC);
-    ['askAiTitle', 'btnAskClaude', 'btnAskMiTAC', 'btnAskCopilot', 'askAiHint', 'askAiLinksTitle', 'askAiLinksHint', 'libTitle', 'libHelp', 'libArchiveHint', 'libRebuildBtn'].forEach(id => set(id, s[id]));
+    ['askAiTitle', 'btnAskMore', 'btnAskHint', 'askAiHint', 'askAiHintMore', 'askAiLinksTitle', 'askAiLinksHint', 'libTitle', 'libHelp', 'libArchiveHint', 'libRebuildBtn'].forEach(id => set(id, s[id]));
     set('libraryChip', s.libChip);
     if (typeof _libRenderSettings === 'function') _libRenderSettings();
     set('btnExportMarkdown', s.btnExportMarkdown);

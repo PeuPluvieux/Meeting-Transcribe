@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="AI-powered meeting transcription and summarization. Real-time mic transcription, system audio capture, multilingual translation, and smart summaries.">
     <title>Meeting Notes AI</title>
-    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.4">
+    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.5">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -500,21 +500,24 @@
             <div class="ask-ai-bar" id="askAiBar">
                 <span class="ask-ai-title" id="askAiTitle">Ask AI About This Meeting</span>
                 <div class="ask-ai-buttons">
-                    <button class="btn btn-primary ask-ai-btn" id="btnAskClaude" onclick="askAi('claude')">Ask Claude</button>
-                    <button class="btn btn-secondary ask-ai-btn" id="btnAskMiTAC" onclick="askAi('mitac')">Ask MiTAC GPT</button>
-                    <button class="btn btn-secondary ask-ai-btn" id="btnAskCopilot" onclick="askAi('copilot')">Ask Copilot</button>
+                    <button class="btn btn-primary ask-ai-btn" id="btnAskClaude" onclick="askAi('claude')"><span class="label-full" id="btnAskClaudeFull">Ask Claude</span><span class="label-short" id="btnAskClaudeShort">Claude</span></button>
+                    <button class="btn btn-secondary ask-ai-btn" id="btnAskMiTAC" onclick="askAi('mitac')"><span class="label-full" id="btnAskMiTACFull">Ask MiTAC GPT</span><span class="label-short" id="btnAskMiTACShort">MiTAC GPT</span></button>
+                    <button class="btn btn-secondary ask-ai-btn" id="btnAskCopilot" onclick="askAi('copilot')"><span class="label-full" id="btnAskCopilotFull">Ask Copilot</span><span class="label-short" id="btnAskCopilotShort">Copilot</span></button>
                     <span class="ask-ai-sep" aria-hidden="true"></span>
-                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveClaude" onclick="saveToClaudeProject()" title="Keep: downloads this meeting as a file and opens your Claude Project. Add the file there to ask across many meetings later.">Keep in Claude Project</button>
-                    <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveMiTAC" onclick="saveToMiTACGPT()" title="Keep: downloads this meeting as a file and opens MiTAC GPT. Upload the file there to keep it.">Keep in MiTAC GPT</button>
+                    <button type="button" class="btn btn-secondary ask-ai-btn ask-ai-toggle" id="btnAskMore" aria-expanded="false" aria-controls="askAiKeep" onclick="toggleAskAiSection(this)">⋯ More</button>
+                    <div class="ask-ai-keep" id="askAiKeep">
+                        <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveClaude" onclick="saveToClaudeProject()" title="Keep: downloads this meeting as a file and opens your Claude Project. Add the file there to ask across many meetings later.">Keep in Claude Project</button>
+                        <button class="btn btn-secondary ask-ai-btn ask-ai-save" id="btnSaveMiTAC" onclick="saveToMiTACGPT()" title="Keep: downloads this meeting as a file and opens MiTAC GPT. Upload the file there to keep it.">Keep in MiTAC GPT</button>
+                    </div>
                 </div>
-                <p class="ask-ai-hint" id="askAiHint">Ask: one quick question. Copies the whole meeting and opens a new chat; press Ctrl+V, then ask. Keep: saves the meeting as a file to add to your Claude Project or MiTAC GPT, so you can ask across many meetings later. Links: Settings → Ask AI links.</p>
+                <p class="ask-ai-hint"><span id="askAiHint">Ask: one quick question.</span><button type="button" class="btn btn-small btn-ghost ask-ai-toggle" id="btnAskHint" aria-expanded="false" aria-controls="askAiHintMore" onclick="toggleAskAiSection(this)">More info</button><span class="ask-ai-hint-more" id="askAiHintMore"> Copies the whole meeting and opens a new chat; press Ctrl+V, then ask. Keep: saves the meeting as a file to add to your Claude Project or MiTAC GPT, so you can ask across many meetings later. Links: Settings → Ask AI links.</span></p>
             </div>
 
             <div class="tabs">
                 <button class="tab active" id="tabTranscript" onclick="showTab('transcript', this)">Transcript</button>
                 <button class="tab" id="tabSummary" onclick="showTab('summary', this)">Summary</button>
-                <button class="tab" id="tabActions" onclick="showTab('actions', this)">Action Items</button>
-                <button class="tab" id="tabNotes" onclick="showTab('notes', this)">My Notes</button>
+                <button class="tab" id="tabActions" onclick="showTab('actions', this)"><span class="label-full" id="tabActionsFull">Action Items</span><span class="label-short" id="tabActionsShort">Actions</span></button>
+                <button class="tab" id="tabNotes" onclick="showTab('notes', this)"><span class="label-full" id="tabNotesFull">My Notes</span><span class="label-short" id="tabNotesShort">Notes</span></button>
             </div>
             <div class="tab-content" id="transcriptTab" style="display:block;">
                 <div class="content-header">
@@ -570,7 +573,7 @@
                         <button class="btn btn-small btn-primary" id="btnNotesRedo" style="display:none">Redo</button>
                     </div>
                 </div>
-                <p class="notes-hint" id="notesHint" role="status" style="display:none"></p>
+                <p class="notes-hint" id="notesHint" role="status" aria-live="polite" style="display:none"></p>
                 <div id="notesEditArea" style="display:none">
                     <textarea id="notesEditBox" class="notes-box notes-edit-box" aria-labelledby="notesTabHeader"></textarea>
                     <div class="edit-actions">
@@ -706,34 +709,34 @@
     </div>
     </main>
 
-    <script src="js/lib/zh-fold.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/lib/mt-lib.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/lib/quota-lib.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/lib/audio-lib.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/lib/zh-fold.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/lib/mt-lib.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/lib/quota-lib.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/lib/audio-lib.js?v=9.15.0-dev.5" defer></script>
     <!-- Classic scripts, one shared global scope; ORDER MATTERS (tests/load-order.test.js). -->
-    <script src="js/core.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/scheduler.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/i18n-prompts.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/capture.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/local-whisper.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/meeting-audio.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/audio-store.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/db.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/ai-library.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/translate.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/recording.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/summary.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/results.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/notes.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/settings.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/overlay.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/exports.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/ui-helpers.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/knowledge.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/speakers-editing.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/history.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/chunk-queue.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/clean-pass.js?v=9.15.0-dev.4" defer></script>
-    <script src="js/init.js?v=9.15.0-dev.4" defer></script>
+    <script src="js/core.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/scheduler.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/i18n-prompts.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/capture.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/local-whisper.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/meeting-audio.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/audio-store.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/db.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/ai-library.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/translate.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/recording.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/summary.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/results.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/notes.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/settings.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/overlay.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/exports.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/ui-helpers.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/knowledge.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/speakers-editing.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/history.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/chunk-queue.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/clean-pass.js?v=9.15.0-dev.5" defer></script>
+    <script src="js/init.js?v=9.15.0-dev.5" defer></script>
 </body>
 </html>

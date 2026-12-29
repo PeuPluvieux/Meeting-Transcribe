@@ -150,6 +150,13 @@ async function askAi(target) {
     showToast(msg, pack.shortened ? 'warning' : 'success');
 }
 
+// Phone layout: "More" and "More info" open the section named by aria-controls.
+function toggleAskAiSection(btn) {
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(open));
+    document.getElementById(btn.getAttribute('aria-controls'))?.classList.toggle('open', open);
+}
+
 // Copy failed: show the pack so it can be copied by hand, and only then open the AI.
 function showAskAiFallback(text, name, url) {
     const bar = document.getElementById('askAiBar');
