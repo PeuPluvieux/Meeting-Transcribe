@@ -633,7 +633,86 @@
         return changed;
     }
 
-    const api = { estimateTokens, buildWhisperPrompt, bumpUseCounts, parseNotesLines, mergeEnhancements, notesHash, enhanceState, notesMarkdown, renderNotes, nearestSegmentId, chunkByLines, enhanceTranscript,
+    // ---------- Pop-out captions (Document PiP) ----------
+    const PIP_SIZES = [16, 20, 24, 28];
+    const PIP_VIEWS = ['original', 'translation', 'both'];
+    const PIP_DEFAULTS = { view: 'both', size: 20, theme: 'dark', showTime: false, w: 480, h: 320 };
+
+    function cleanPipSettings(s) {
+        const o = (s && typeof s === 'object') ? s : {};
+        const dim = (v, lo, hi, def) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : def;
+        return {
+            view: PIP_VIEWS.includes(o.view) ? o.view : PIP_DEFAULTS.view,
+            size: PIP_SIZES.includes(o.size) ? o.size : PIP_DEFAULTS.size,
+            theme: (o.theme === 'dark' || o.theme === 'light') ? o.theme : PIP_DEFAULTS.theme,
+            showTime: typeof o.showTime === 'boolean' ? o.showTime : PIP_DEFAULTS.showTime,
+            w: dim(o.w, 240, 1600, PIP_DEFAULTS.w),
+            h: dim(o.h, 160, 1200, PIP_DEFAULTS.h),
+        };
+    }
+
+    function loadPipSettings(storage) {
+        try { return cleanPipSettings(JSON.parse(storage.getItem('pip_settings'))); }
+        catch { return { ...PIP_DEFAULTS }; }
+    }
+
+    function savePipSettings(storage, s) {
+        try { storage.setItem('pip_settings', JSON.stringify(cleanPipSettings(s))); return true; }
+        catch { return false; }
+    }
+
+    function stepPipSize(size, dir) {
+        let i = PIP_SIZES.indexOf(size);
+        if (i < 0) i = PIP_SIZES.indexOf(PIP_DEFAULTS.size);
+        return PIP_SIZES[Math.min(PIP_SIZES.length - 1, Math.max(0, i + Math.sign(dir)))];
+    }
+
+    // Same skip rules as translateText (translate.js), so "translating…" only shows when one is coming.
+    function expectsTranslation(text, segLang, globalSrc, tgt) {
+        if (tgt === 'none' || String(text || '').trim().length < 2) return false;
+        return String(segLang || globalSrc || '').split('-')[0] !== tgt;
+    }
+
+    function pipClock(seconds) {
+        if (!Number.isFinite(seconds) || seconds < 0) return '';
+        const n = Math.floor(seconds);
+        const h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), s = String(n % 60).padStart(2, '0');
+        return h ? h + ':' + String(m).padStart(2, '0') + ':' + s : m + ':' + s;
+    }
+
+    // Plain strings only: the caller renders them with textContent.
+    function formatPipLine(item, view, { showTime = false, translatingLabel = '', now = Date.now(), staleMs = 30000 } = {}) {
+        const original = String(item?.original ?? '');
+        const translated = item?.translated ? String(item.translated) : '';
+        const pending = !translated && !!item?.pending && now - item.pendingSince < staleMs;
+        const time = showTime ? pipClock(item?.startSeconds) : '';
+        if (view === 'original') return { time, main: original, sub: '', state: 'orig' };
+        const state = translated ? 'done' : pending ? 'pending' : 'orig';
+        const main = translated || original;
+        const sub = pending ? String(translatingLabel) : (translated && view === 'both') ? original : '';
+        return { time, main, sub, state };
+    }
+
+    function isNearBottom(scrollTop, clientHeight, scrollHeight, slack = 24) {
+        return scrollHeight - scrollTop - clientHeight <= slack;
+    }
+
+    function pickPipWarning({ mic, micSince, groqUntil } = {}, now, { reconnectDelayMs = 5000 } = {}) {
+        if (mic === 'lost') return 'mic';
+        if (now < groqUntil) return 'groq';
+        // Web Speech restarts itself about every minute; only a lasting reconnect is worth showing.
+        if (mic === 'reconnecting' && now - micSince >= reconnectDelayMs) return 'reconnect';
+        return null;
+    }
+
+    // A caption error must never stop a transcript segment or mark its audio chunk failed.
+    function safeCall(fn, ...args) {
+        try { return fn(...args); }
+        catch (e) { console.warn('[caption]', e); }
+    }
+
+    const api = { PIP_SIZES, PIP_DEFAULTS, loadPipSettings, savePipSettings, stepPipSize, expectsTranslation, formatPipLine, isNearBottom, pickPipWarning, safeCall,
+        estimateTokens, buildWhisperPrompt, bumpUseCounts, parseNotesLines, mergeEnhancements, notesHash, enhanceState, notesMarkdown, renderNotes, nearestSegmentId, chunkByLines, enhanceTranscript,
         monthKey, libraryFileName, parseMonthBlocks, buildMonthMarkdown,
         localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,
         keyFingerprint, namespacedStorage, copyMainSettings, parseDurationMs, retryDelayMs, retryHintFromMessage, parseJsonLoose, groupForMerge, isRetryableGroq400, DRAFT_VERSION, buildDraft, isRecoverableDraft, insertSegmentSorted, rebuildFullTranscript,

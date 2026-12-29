@@ -8,7 +8,7 @@
 // Leave empty ('') if you want users to enter it in Settings.
 const DEFAULT_GROQ_KEY = '';
 
-const APP_VERSION = '9.15.0-dev.5';
+const APP_VERSION = '9.15.0-dev.6';
 
 // ==================== CHANNEL / STORAGE NAMESPACE ====================
 // /beta/ is the same origin as the live app, so it must use separate storage.
@@ -22,7 +22,7 @@ const APP_SETTING_KEYS = ['anthropic_api_key', 'auto_cleanup_enabled', 'auto_cle
     'meeting_transcription_provider', 'mic_provider', 'mitac_gpt_url', 'ollama_model', 'openai_api_key', 'source_lang',
     'target_lang', 'theme', 'transcript_display_mode', 'translation_provider', 'ui_lang', 'webhook_url',
     'meeting_ai_knowledge_base', 'keep_meeting_audio', 'clean_pass_auto', 'local_whisper_fallback',
-    'ask_ai_claude_url', 'ask_ai_copilot_url', 'notes_carry'];
+    'ask_ai_claude_url', 'ask_ai_copilot_url', 'notes_carry', 'pip_settings'];
 
 // ==================== DEV / TEST PARAMS ====================
 // ?replay            — "Add Meeting Audio" plays a local audio file instead of screen-share

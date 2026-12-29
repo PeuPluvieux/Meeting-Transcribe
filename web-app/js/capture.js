@@ -282,6 +282,7 @@ async function resumeSpeechRecognition() {
 }
 
 function updateMicStatus(status) {
+    MTLib.safeCall(noteOverlayMic, status);
     const dot = document.getElementById('micStatusDot');
     const text = document.getElementById('micStatusText');
     if (!dot || !text) return;
@@ -504,7 +505,12 @@ async function groqWhisper(blob, groqKey, sourceLang, { audioSeconds = SYSTEM_AU
                 if (chain[i + 1]) noteGroqBackup(model, wait);
                 break;
             }
-            if (wait > 0) await sleep(wait);
+            // Pop-out "Groq is busy": live recording only, never the clean pass (it passes shouldStop).
+            const warnPip = !shouldStop && ['recording', 'paused', 'stopping'].includes(appState);
+            if (wait > 0) {
+                if (warnPip) MTLib.safeCall(noteOverlayGroqWait, wait);
+                await sleep(wait);
+            }
             // The clean pass yields to a recording: stop before spending quota, the caller retries later.
             if (shouldStop && shouldStop()) throw Object.assign(new Error('paused'), { name: 'CleanPassPaused' });
             groqQuota.noteSend(model);
@@ -519,6 +525,7 @@ async function groqWhisper(blob, groqKey, sourceLang, { audioSeconds = SYSTEM_AU
                 });
             } catch (e) { lastErr = e; await sleep(1000 * (attempt + 1)); continue; } // network/timeout
             if (resp.ok) {
+                if (warnPip) MTLib.safeCall(noteOverlayGroqWait, 0);
                 groqQuota.noteResponse(model, resp.status, h => resp.headers.get(h));
                 groqQuota.noteAudio(model, audioSeconds, GROQ_LIMITS.whisper);
                 saveQuotaState();
@@ -636,6 +643,7 @@ function transcribeSystemAudioChunk(blob, startSeconds, { audioSeconds = SYSTEM_
         .catch(e => {
             console.warn('[Groq Whisper] chunk failed after all retries:', e.message);
             if (gen !== _recordingGen || chunk.queued) return;
+            if (e.name === 'GroqLimitError' && ['recording', 'paused', 'stopping'].includes(appState)) MTLib.safeCall(noteOverlayGroqWait, e.waitMs);
             failedMeetingChunks.push(chunk);
             updateFailedChunksUI();
         });

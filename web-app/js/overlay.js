@@ -1,80 +1,342 @@
 // ==================== FLOATING OVERLAY ====================
+// Pop-out captions (Document PiP). The line list is kept even while the window is closed, so
+// reopening shows the meeting so far. Caption text is speech/LLM output: textContent only.
 let pipWindow = null;
 let pipCaptionEl = null;
-const MAX_OVERLAY_LINES = 5;
-let overlayLines = []; // items: { original, translated, segId }
+let pipInterimEl = null;
+let pipLatestEl = null;
+let pipWarnEl = null;
+let pipEls = new Map();      // segId → line element in the open window
+let pipFollow = true;        // stick to the newest line until the user scrolls up
+let pipItems = [];           // { segId, original, translated, pending, pendingSince, startSeconds }
+const pipById = new Map();
+const PIP_KEEP = 3000;       // lines kept in memory
+const PIP_SHOWN = 1000;      // lines shown in the window
+const PIP_STALE_MS = 30000;  // a translation that never answers stops showing "translating…"
+let pipDropped = false;      // lines have left memory in this meeting
+let pipSettings = MTLib.loadPipSettings(appStorage);
+let pipInterim = '';
+let pipInterimQueued = false;
+const pipWarn = { mic: null, micSince: 0, groqUntil: 0 };
+let pipTicker = null;
 
-let pipViewMode = 'original'; // 'original' | 'translation' | 'both'
 const PIP_VIEW_MODES = ['original', 'translation', 'both'];
-const PIP_VIEW_LABELS = { original: 'Orig', translation: 'Trans', both: 'Orig+Trans' };
+const PIP_VIEW_KEYS = { original: 'pipViewOrig', translation: 'pipViewTrans', both: 'pipViewBoth' };
 
-function getOverlayLineText(item) {
-    if (pipViewMode === 'translation') return item.translated ?? item.original;
-    if (pipViewMode === 'both') return item.original + (item.translated ? '\n→ ' + item.translated : '');
-    return item.original;
+function pipIsOpen() { return !!(pipWindow && !pipWindow.closed && pipCaptionEl); }
+
+function pipMake(tag, props = {}) {
+    return Object.assign(pipWindow.document.createElement(tag), props);
 }
 
-function refreshPiPCaptions() {
-    if (!pipWindow || pipWindow.closed || !pipCaptionEl) return;
-    const lines = pipCaptionEl.querySelectorAll('.pip-line');
-    lines.forEach((el, i) => {
-        const item = overlayLines[i];
-        if (item) el.textContent = getOverlayLineText(item);
-    });
+// ---------- Lines ----------
+function renderPipLine(item) {
+    let el = pipEls.get(item.segId);
+    if (!el) {
+        el = pipMake('div', { className: 'pip-line' });
+        el.append(pipMake('div', { className: 'pip-time' }), pipMake('div', { className: 'pip-main' }), pipMake('div', { className: 'pip-sub' }));
+        pipEls.set(item.segId, el);
+    }
+    // showTime always on here: the body.pip-show-time class hides or shows it without a re-render.
+    const line = MTLib.formatPipLine(item, pipSettings.view, { showTime: true, translatingLabel: t('pipTranslating'), staleMs: PIP_STALE_MS });
+    const [time, main, sub] = el.children;
+    el.dataset.state = line.state;
+    time.textContent = line.time;
+    main.textContent = line.main;
+    sub.textContent = line.sub;
+    sub.hidden = !line.sub;
+    return el;
 }
 
-function updateOverlayTranslation(segId, translated) {
-    const item = overlayLines.find(x => x.segId === segId);
-    if (!item) return;
-    item.translated = translated;
-    refreshPiPCaptions();
-}
-
-function pushOverlayCaption(text, segId) {
-    if (!text?.trim()) return;
-    const item = { original: text, translated: null, segId: segId ?? -1 };
-    overlayLines.push(item);
-    if (overlayLines.length > MAX_OVERLAY_LINES) overlayLines.shift();
-    if (pipWindow && !pipWindow.closed && pipCaptionEl) {
-        pipCaptionEl.querySelector('.pip-placeholder')?.remove();
-        const d = pipWindow.document.createElement('div');
-        d.className = 'pip-line';
-        d.textContent = getOverlayLineText(item);
-        pipCaptionEl.appendChild(d);
-        while (pipCaptionEl.children.length > MAX_OVERLAY_LINES) {
-            pipCaptionEl.removeChild(pipCaptionEl.firstChild);
-        }
-        const els = pipCaptionEl.querySelectorAll('.pip-line');
-        els.forEach((el, i) => {
-            el.className = 'pip-line';
-            if (i === els.length - 1) el.classList.add('pip-latest');
-            else if (i === els.length - 2) el.classList.add('pip-recent');
-        });
+// The placeholder (no lines) or the "earlier lines" note (some lines not shown) at the top.
+function syncPipNotes() {
+    const want = !pipItems.length ? 'pip-placeholder' : (pipDropped || pipEls.size < pipItems.length) ? 'pip-earlier' : null;
+    for (const cls of ['pip-placeholder', 'pip-earlier']) {
+        const el = pipCaptionEl.querySelector('.' + cls);
+        if (cls !== want) el?.remove();
+        else if (!el) pipCaptionEl.prepend(pipMake('div', { className: cls, textContent: t(cls === 'pip-earlier' ? 'pipEarlier' : 'pipPlaceholder') }));
     }
 }
 
-// Echo dedupe removes mic lines that were already shown; drop them from the captions too.
-// refreshPiPCaptions() only rewrites existing nodes by index, so rebuild the PiP lines here.
+// Trims only while following, so lines never disappear under someone reading back.
+function trimPipDom() {
+    if (!pipFollow) return;
+    for (const [id, el] of pipEls) {      // Map order = line order
+        if (pipEls.size <= PIP_SHOWN) break;
+        el.remove();
+        pipEls.delete(id);
+    }
+}
+
+function followPip() {
+    if (!pipIsOpen() || !pipFollow) return;
+    const el = pipCaptionEl;
+    // The PiP window's own frame callback: the main tab is usually hidden during a meeting.
+    pipWindow.requestAnimationFrame(() => { if (pipFollow) el.scrollTop = el.scrollHeight; });
+}
+
+function pushOverlayCaption(text, segId, { startSeconds, expectTranslation = false } = {}) {
+    if (!text?.trim()) return;
+    const item = { segId, original: text, translated: null, pending: !!expectTranslation, pendingSince: Date.now(), startSeconds };
+    pipItems.push(item);
+    pipById.set(segId, item);
+    while (pipItems.length > PIP_KEEP) {
+        const old = pipItems.shift();
+        pipById.delete(old.segId);
+        pipEls.get(old.segId)?.remove();
+        pipEls.delete(old.segId);
+        pipDropped = true;
+    }
+    if (item.pending) {
+        setTimeout(() => MTLib.safeCall(refreshPipLine, item), PIP_STALE_MS + 100);
+    }
+    if (!pipIsOpen()) return;
+    pipCaptionEl.insertBefore(renderPipLine(item), pipInterimEl);
+    trimPipDom();
+    syncPipNotes();
+    followPip();
+}
+
+function refreshPipLine(item) {
+    if (!pipIsOpen() || pipById.get(item.segId) !== item || !pipEls.has(item.segId)) return;
+    renderPipLine(item);
+    followPip();
+}
+
+// translated = null when the translation failed or was not needed.
+function updateOverlayTranslation(segId, translated) {
+    const item = pipById.get(segId);
+    if (!item) return;   // the line was removed
+    item.translated = translated || null;
+    item.pending = false;
+    refreshPipLine(item);
+}
+
+// Echo dedupe removes mic lines that were already shown; drop just those from the captions.
 function removeOverlayCaptions(segIds) {
     if (!segIds?.length) return;
     const drop = new Set(segIds);
-    const before = overlayLines.length;
-    overlayLines = overlayLines.filter(x => !drop.has(x.segId));
-    if (overlayLines.length === before) return;
-    if (!pipWindow || pipWindow.closed || !pipCaptionEl) return;
-    pipCaptionEl.querySelectorAll('.pip-line').forEach(el => el.remove());
-    overlayLines.forEach((item, i) => {
-        const d = pipWindow.document.createElement('div');
-        d.className = 'pip-line';
-        if (i === overlayLines.length - 1) d.classList.add('pip-latest');
-        else if (i === overlayLines.length - 2) d.classList.add('pip-recent');
-        d.textContent = getOverlayLineText(item);
-        pipCaptionEl.appendChild(d);
+    pipItems = pipItems.filter(x => !drop.has(x.segId));
+    for (const id of drop) {
+        pipById.delete(id);
+        pipEls.get(id)?.remove();
+        pipEls.delete(id);
+    }
+    if (pipIsOpen()) syncPipNotes();
+}
+
+// New meeting: segment ids start again at 0, so nothing from the old one may stay.
+function resetOverlayCaptions() {
+    pipItems = [];
+    pipById.clear();
+    pipDropped = false;
+    pipFollow = true;
+    pipWarn.groqUntil = 0;
+    setOverlayInterim('');
+    if (pipIsOpen()) {
+        pipEls.forEach(el => el.remove());
+        pipEls.clear();
+        pipLatestEl.hidden = true;
+        syncPipNotes();
+        renderPipWarning();
+    }
+}
+
+function setOverlayInterim(text) {
+    pipInterim = text || '';
+    if (!pipIsOpen() || pipInterimQueued) return;
+    pipInterimQueued = true;   // at most one paint per frame
+    pipWindow.requestAnimationFrame(() => {
+        pipInterimQueued = false;
+        paintPipInterim();
     });
 }
 
-let pipFontLevel = 0;
-const PIP_FONTS = ['16px', '20px', '24px'];
+function paintPipInterim() {
+    if (!pipIsOpen()) return;
+    pipInterimEl.textContent = pipInterim;
+    pipInterimEl.hidden = !pipInterim;
+    followPip();
+}
+
+// ---------- Warnings ----------
+function noteOverlayMic(status) {
+    const mic = (status === 'lost' || status === 'reconnecting') ? status : null;
+    if (mic !== pipWarn.mic) { pipWarn.mic = mic; pipWarn.micSince = mic ? Date.now() : 0; }
+    renderPipWarning();
+}
+
+function noteOverlayGroqWait(ms) {
+    pipWarn.groqUntil = ms > 0 ? Date.now() + Math.max(ms, 4000) : 0;
+    renderPipWarning();
+}
+
+function renderPipWarning() {
+    if (!pipIsOpen()) return;
+    const now = Date.now();
+    const kind = MTLib.pickPipWarning(pipWarn, now);
+    let text = '';
+    if (kind === 'mic') text = t('pipMicLost');
+    else if (kind === 'groq') text = t('pipGroqWait').replace('{wait}', fmtWait(pipWarn.groqUntil - now));
+    else if (kind === 'reconnect') text = t('pipReconnecting');
+    // role=status: only write on change, or a screen reader repeats it every second.
+    if (pipWarnEl.textContent !== text) pipWarnEl.textContent = text;
+    pipWarnEl.hidden = !text;
+    // A 1 s ticker so a warning appears (reconnecting, after 5 s) and expires (Groq) on time.
+    const waiting = pipWarn.groqUntil > now || pipWarn.mic === 'reconnecting';
+    if (waiting && !pipTicker) pipTicker = setInterval(renderPipWarning, 1000);
+    else if (!waiting) stopPipTicker();
+}
+
+function stopPipTicker() {
+    if (pipTicker) { clearInterval(pipTicker); pipTicker = null; }
+}
+
+// ---------- Window ----------
+const PIP_CSS = `
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    body {
+        --bg: #121212; --bar: #1c1c1c; --line: #2c2c2c; --fg: #fff; --sub: rgba(255,255,255,.6); --wait: rgba(255,255,255,.45);
+        color-scheme: dark; --btn: #2a2a2a; --btn-hover: #3d3d3d; --rec: #4a1f1f; --rec-fg: #fca5a5;
+        background: var(--bg); color: var(--fg);
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+        font-size: 16px; line-height: 1.45; overflow: hidden; height: 100vh; display: flex; flex-direction: column;
+    }
+    body[data-theme="light"] {
+        color-scheme: light; --bg: #fafafa; --bar: #f0f0f0; --line: #ddd; --fg: #111; --sub: #555; --wait: #888;
+        --btn: #e4e4e4; --btn-hover: #d2d2d2; --rec: #fde2e2; --rec-fg: #b91c1c;
+    }
+    #pipHeader { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; background: var(--bar); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+    #pipLeft { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; font-size: 11px; font-weight: 500; color: var(--sub); }
+    #pipDot { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); flex-shrink: 0; }
+    #pipDot.recording { background: #f44; box-shadow: 0 0 6px #f44; animation: blink 1.2s infinite; }
+    #pipDot.paused { background: #f59e0b; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
+    #pipStatus { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    #pipTimer { font-variant-numeric: tabular-nums; flex-shrink: 0; }
+    #pipControls { display: flex; gap: 3px; flex-shrink: 0; }
+    .pip-btn { background: var(--btn); border: none; color: var(--fg); cursor: pointer; border-radius: 5px; padding: 3px 7px; font-size: 11px; font-family: inherit; white-space: nowrap; }
+    .pip-btn:hover:not(:disabled) { background: var(--btn-hover); }
+    .pip-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .pip-btn-record { background: var(--rec); color: var(--rec-fg); }
+    .pip-hover { opacity: 0; pointer-events: none; transition: opacity .2s; }
+    body.pip-show .pip-hover { opacity: 1; pointer-events: auto; }
+    #pipWarn { background: #f59e0b; color: #111; font-size: 12px; font-weight: 600; padding: 4px 10px; flex-shrink: 0; }
+    #pipScroll { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    #pipCaptions { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; font-size: var(--pip-size, 20px); }
+    #pipCaptions > * { flex-shrink: 0; }
+    #pipCaptions > :first-child { margin-top: auto; }
+    .pip-main { font-weight: 500; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .pip-sub { font-size: .7em; color: var(--sub); overflow-wrap: anywhere; white-space: pre-wrap; }
+    .pip-line[data-state="pending"] .pip-sub { font-style: italic; color: var(--wait); }
+    .pip-line:not(:nth-last-child(-n+3)) { opacity: .75; }
+    .pip-time { display: none; font-size: .6em; color: var(--sub); font-variant-numeric: tabular-nums; }
+    body.pip-show-time .pip-time { display: block; }
+    .pip-interim { color: var(--wait); font-size: .85em; overflow-wrap: anywhere; }
+    .pip-placeholder, .pip-earlier { color: var(--wait); font-size: 13px; font-style: italic; text-align: center; padding: 6px 0; }
+    .pip-chip { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); background: #2563eb; color: #fff; border: none; border-radius: 999px; padding: 4px 14px; font-size: 12px; font-weight: 600; font-family: inherit; cursor: pointer; white-space: nowrap; }
+    #pipFooter { display: flex; align-items: center; gap: 6px; padding: 7px 8px; border-top: 1px solid var(--line); background: var(--bar); flex-shrink: 0; }
+    #pipRecordBtn, #pipStopBtn { flex: 1; padding: 6px 10px; font-size: 12px; border-radius: 6px; }
+    #pipBmkBtn { padding: 6px 8px; font-size: 12px; border-radius: 6px; }
+`;
+
+function pipButton(id, label, title, onClick, extraClass = '') {
+    const b = pipMake('button', { id, type: 'button', className: ('pip-btn ' + extraClass).trim(), textContent: label, title });
+    b.addEventListener('click', onClick);
+    return b;
+}
+
+function applyPipSettings() {
+    const body = pipWindow.document.body;
+    body.dataset.theme = pipSettings.theme;
+    body.style.setProperty('--pip-size', pipSettings.size + 'px');
+    body.classList.toggle('pip-show-time', pipSettings.showTime);
+    const view = pipWindow.document.getElementById('pipViewBtn');
+    if (view) view.textContent = t(PIP_VIEW_KEYS[pipSettings.view]);
+    const theme = pipWindow.document.getElementById('pipThemeBtn');
+    if (theme) theme.textContent = pipSettings.theme === 'dark' ? '☀' : '☾';
+    pipWindow.document.getElementById('pipTimeBtn')?.setAttribute('aria-pressed', String(pipSettings.showTime));
+}
+
+function changePipSettings(patch) {
+    if (!pipIsOpen()) return;
+    Object.assign(pipSettings, patch);
+    MTLib.savePipSettings(appStorage, pipSettings);
+    applyPipSettings();
+    if ('view' in patch) pipEls.forEach((el, id) => renderPipLine(pipById.get(id)));
+    followPip();
+}
+
+function buildPipWindow() {
+    const doc = pipWindow.document;
+    doc.head.appendChild(pipMake('style', { textContent: PIP_CSS }));
+
+    const header = pipMake('div', { id: 'pipHeader' });
+    const left = pipMake('div', { id: 'pipLeft' });
+    left.append(pipMake('div', { id: 'pipDot' }), pipMake('span', { id: 'pipStatus' }),
+        pipMake('span', { id: 'pipTimer', textContent: document.getElementById('timer')?.textContent || '00:00:00' }));
+    const controls = pipMake('div', { id: 'pipControls', className: 'pip-hover' });
+    controls.append(
+        pipButton('pipViewBtn', '', t('pipViewTitle'), () =>
+            changePipSettings({ view: PIP_VIEW_MODES[(PIP_VIEW_MODES.indexOf(pipSettings.view) + 1) % PIP_VIEW_MODES.length] })),
+        pipButton('pipSmallerBtn', 'A−', t('pipSmaller'), () => changePipSettings({ size: MTLib.stepPipSize(pipSettings.size, -1) })),
+        pipButton('pipBiggerBtn', 'A+', t('pipBigger'), () => changePipSettings({ size: MTLib.stepPipSize(pipSettings.size, 1) })),
+        pipButton('pipThemeBtn', '', t('pipThemeTitle'), () => changePipSettings({ theme: pipSettings.theme === 'dark' ? 'light' : 'dark' })),
+        pipButton('pipTimeBtn', '🕒', t('pipTimeTitle'), () => changePipSettings({ showTime: !pipSettings.showTime })),
+    );
+    header.append(left, controls);
+
+    pipWarnEl = pipMake('div', { id: 'pipWarn', hidden: true });
+    pipWarnEl.setAttribute('role', 'status');
+
+    const scroll = pipMake('div', { id: 'pipScroll' });
+    pipCaptionEl = pipMake('div', { id: 'pipCaptions' });
+    pipInterimEl = pipMake('div', { className: 'pip-interim', hidden: true });
+    pipCaptionEl.appendChild(pipInterimEl);
+    pipLatestEl = pipMake('button', { id: 'pipLatest', type: 'button', className: 'pip-chip', textContent: t('pipLatest'), hidden: true });
+    scroll.append(pipCaptionEl, pipLatestEl);
+
+    const footer = pipMake('div', { id: 'pipFooter', className: 'pip-hover' });
+    footer.append(
+        pipButton('pipRecordBtn', '⏺ Start', 'Start / Pause / Resume recording', () => handleRecordButton(), 'pip-btn-record'),
+        pipButton('pipStopBtn', '⏹ Stop & Process', 'Stop and process', () => stopRecording()),
+        pipButton('pipBmkBtn', '📌', 'Drop bookmark (B)', () => dropBookmark()),
+    );
+    doc.body.append(header, pipWarnEl, scroll, footer);
+
+    pipEls = new Map();
+    pipFollow = true;
+    pipInterimQueued = false;
+    for (const item of pipItems.slice(-PIP_SHOWN)) pipCaptionEl.insertBefore(renderPipLine(item), pipInterimEl);
+    applyPipSettings();
+    syncPipNotes();
+
+    pipCaptionEl.addEventListener('scroll', () => {
+        pipFollow = MTLib.isNearBottom(pipCaptionEl.scrollTop, pipCaptionEl.clientHeight, pipCaptionEl.scrollHeight);
+        pipLatestEl.hidden = pipFollow;
+    });
+    pipLatestEl.addEventListener('click', () => {
+        pipFollow = true;
+        pipLatestEl.hidden = true;
+        trimPipDom();
+        syncPipNotes();
+        pipCaptionEl.scrollTop = pipCaptionEl.scrollHeight;
+    });
+}
+
+// Buttons show on hover or keyboard focus (and for 3 s after opening); dot, timer and warnings always.
+function wirePipHover(win) {
+    const doc = win.document;
+    let hovering = false, keyboard = false, opening = true;
+    const paint = () => doc.body.classList.toggle('pip-show', hovering || keyboard || opening);
+    doc.documentElement.addEventListener('pointerenter', () => { hovering = true; paint(); });
+    doc.documentElement.addEventListener('pointerleave', () => { hovering = false; opening = false; paint(); });
+    doc.addEventListener('focusin', e => { keyboard = e.target.matches(':focus-visible'); paint(); });
+    doc.addEventListener('focusout', () => { keyboard = false; paint(); });
+    setTimeout(() => { opening = false; if (!win.closed) paint(); }, 3000);
+    paint();
+}
 
 async function openDocumentPiP() {
     if (!('documentPictureInPicture' in window)) {
@@ -86,182 +348,38 @@ async function openDocumentPiP() {
         return;
     }
     try {
-        pipWindow = await window.documentPictureInPicture.requestWindow({ width: 480, height: 320 });
+        pipSettings = MTLib.loadPipSettings(appStorage);
+        const win = await window.documentPictureInPicture.requestWindow({ width: pipSettings.w, height: pipSettings.h });
+        pipWindow = win;
+        buildPipWindow();
+        wirePipHover(win);
 
-        const style = pipWindow.document.createElement('style');
-        style.textContent = `
-            *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-            body {
-                background: rgba(10, 10, 10, 0.92);
-                color: #fff;
-                font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-                font-size: 16px;
-                line-height: 1.5;
-                overflow: hidden;
-                height: 100vh;
-                display: flex;
-                flex-direction: column;
-            }
-            #pipHeader {
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                padding: 6px 10px;
-                background: rgba(255,255,255,0.06);
-                border-bottom: 1px solid rgba(255,255,255,0.08);
-                flex-shrink: 0;
-                gap: 6px;
-            }
-            #pipLeft {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                font-size: 11px;
-                color: rgba(255,255,255,0.45);
-                font-weight: 500;
-                letter-spacing: 0.04em;
-                text-transform: uppercase;
-                flex: 1;
-                min-width: 0;
-            }
-            #pipDot {
-                width: 7px; height: 7px;
-                border-radius: 50%;
-                background: rgba(255,255,255,0.2);
-                flex-shrink: 0;
-                transition: background 0.4s;
-            }
-            #pipDot.recording { background: #f44; box-shadow: 0 0 6px #f44; animation: blink 1.2s infinite; }
-            #pipDot.paused { background: #f59e0b; }
-            @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.4} }
-            #pipStatus { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            #pipTimer {
-                font-variant-numeric: tabular-nums;
-                font-size: 11px;
-                color: rgba(255,255,255,0.5);
-                letter-spacing: 0.06em;
-                flex-shrink: 0;
-                margin-right: 4px;
-            }
-            #pipControls { display: flex; gap: 4px; flex-shrink: 0; }
-            .pip-btn {
-                background: rgba(255,255,255,0.1);
-                border: none;
-                color: rgba(255,255,255,0.7);
-                cursor: pointer;
-                border-radius: 5px;
-                padding: 3px 9px;
-                font-size: 11px;
-                font-family: inherit;
-                transition: background 0.15s, color 0.15s;
-                white-space: nowrap;
-            }
-            .pip-btn:hover:not(:disabled) { background: rgba(255,255,255,0.22); color: #fff; }
-            .pip-btn:disabled { opacity: 0.3; cursor: not-allowed; }
-            .pip-btn-record { background: rgba(239,68,68,0.25); color: #fca5a5; }
-            .pip-btn-record:hover:not(:disabled) { background: rgba(239,68,68,0.45); color: #fff; }
-            .pip-btn-stop { background: rgba(255,255,255,0.08); }
-            #pipCaptions {
-                flex: 1;
-                padding: 10px 14px 10px;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-                justify-content: flex-end;
-                gap: 4px;
-            }
-            .pip-line {
-                color: rgba(255,255,255,0.38);
-                font-size: 0.88em;
-                line-height: 1.45;
-                animation: fadeIn 0.2s ease;
-                white-space: pre-wrap;
-                word-break: break-word;
-            }
-            .pip-line.pip-latest { color: #fff; font-size: 1em; font-weight: 500; }
-            .pip-line.pip-recent { color: rgba(255,255,255,0.65); }
-            @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-            .pip-placeholder { color: rgba(255,255,255,0.2); font-size: 0.82em; font-style: italic; text-align: center; padding: 8px 0; }
-            #pipFooter {
-                display: flex;
-                align-items: center;
-                gap: 6px;
-                padding: 8px 10px;
-                border-top: 1px solid rgba(255,255,255,0.08);
-                background: rgba(255,255,255,0.04);
-                flex-shrink: 0;
-            }
-            #pipRecordBtn { flex: 1; padding: 6px 10px; font-size: 12px; border-radius: 6px; }
-            #pipStopBtn { flex: 1; padding: 6px 10px; font-size: 12px; border-radius: 6px; }
-            #pipBmkBtn { padding: 6px 8px; font-size: 12px; border-radius: 6px; }
-        `;
-        pipWindow.document.head.appendChild(style);
-
-        const header = pipWindow.document.createElement('div');
-        header.id = 'pipHeader';
-        header.innerHTML = `
-            <div id="pipLeft">
-                <div id="pipDot"></div>
-                <span id="pipStatus">Ready</span>
-            </div>
-            <span id="pipTimer">00:00:00</span>
-            <div id="pipControls">
-                <button class="pip-btn" id="pipViewBtn" title="Toggle caption mode: Original / Translation / Both">${PIP_VIEW_LABELS[pipViewMode]}</button>
-                <button class="pip-btn" id="pipFontBtn" title="Cycle font size">A+</button>
-            </div>
-        `;
-        pipWindow.document.body.appendChild(header);
-
-        pipCaptionEl = pipWindow.document.createElement('div');
-        pipCaptionEl.id = 'pipCaptions';
-        if (!overlayLines.length) {
-            pipCaptionEl.innerHTML = '<div class="pip-placeholder">Captions appear here when recording…</div>';
-        }
-        pipWindow.document.body.appendChild(pipCaptionEl);
-
-        // Controls footer
-        const footer = pipWindow.document.createElement('div');
-        footer.id = 'pipFooter';
-        footer.innerHTML = `
-            <button class="pip-btn pip-btn-record" id="pipRecordBtn" title="Start / Pause / Resume recording">⏺ Start</button>
-            <button class="pip-btn pip-btn-stop" id="pipStopBtn" title="Stop and process" disabled>⏹ Stop &amp; Process</button>
-            <button class="pip-btn" id="pipBmkBtn" title="Drop bookmark (B)" disabled>📌</button>
-        `;
-        pipWindow.document.body.appendChild(footer);
-
-        // Populate existing caption lines
-        if (overlayLines.length) {
-            overlayLines.forEach((item, i) => {
-                const d = pipWindow.document.createElement('div');
-                d.className = 'pip-line' + (i === overlayLines.length - 1 ? ' pip-latest' : i >= overlayLines.length - 2 ? ' pip-recent' : '');
-                d.textContent = getOverlayLineText(item);
-                pipCaptionEl.appendChild(d);
-            });
-        }
-
-        // Wire controls — closures run in main window context so they can call app functions directly
-        pipWindow.document.getElementById('pipViewBtn').addEventListener('click', () => {
-            const idx = PIP_VIEW_MODES.indexOf(pipViewMode);
-            pipViewMode = PIP_VIEW_MODES[(idx + 1) % PIP_VIEW_MODES.length];
-            const btn = pipWindow?.document?.getElementById('pipViewBtn');
-            if (btn) btn.textContent = PIP_VIEW_LABELS[pipViewMode];
-            refreshPiPCaptions();
+        // Remember the inner size (outer* is nonsense in a PiP window).
+        let sizeTimer = null;
+        const saveSize = () => {
+            if (!(win.innerWidth > 0 && win.innerHeight > 0)) return;
+            Object.assign(pipSettings, { w: win.innerWidth, h: win.innerHeight });
+            MTLib.savePipSettings(appStorage, pipSettings);
+        };
+        win.addEventListener('resize', () => {
+            followPip();
+            clearTimeout(sizeTimer);
+            sizeTimer = setTimeout(saveSize, 500);
         });
-        pipWindow.document.getElementById('pipFontBtn').addEventListener('click', () => {
-            pipFontLevel = (pipFontLevel + 1) % PIP_FONTS.length;
-            pipCaptionEl.style.fontSize = PIP_FONTS[pipFontLevel];
-        });
-        pipWindow.document.getElementById('pipRecordBtn').addEventListener('click', () => handleRecordButton());
-        pipWindow.document.getElementById('pipStopBtn').addEventListener('click', () => stopRecording());
-        pipWindow.document.getElementById('pipBmkBtn').addEventListener('click', () => dropBookmark());
 
-        // Sync initial state
-        updatePiPControls();
-
+        updatePiPControls();   // sync initial state
+        renderPipWarning();
+        paintPipInterim();
+        followPip();
         updatePiPButtonState(true);
-        pipWindow.addEventListener('pagehide', () => {
+        win.addEventListener('pagehide', () => {
+            clearTimeout(sizeTimer);
+            saveSize();
+            if (pipWindow !== win) return;
+            stopPipTicker();
             pipWindow = null;
-            pipCaptionEl = null;
+            pipCaptionEl = pipInterimEl = pipLatestEl = pipWarnEl = null;
+            pipEls = new Map();
             updatePiPButtonState(false);
         });
     } catch (e) {
@@ -270,7 +388,10 @@ async function openDocumentPiP() {
 }
 
 function updatePiPControls() {
+    if (appState !== 'recording') MTLib.safeCall(setOverlayInterim, '');
+    if (appState === 'idle' || appState === 'done' || appState === 'processing') pipWarn.groqUntil = 0;
     if (!pipWindow || pipWindow.closed) return;
+    MTLib.safeCall(renderPipWarning);
     const pd = pipWindow.document;
     const recBtn = pd.getElementById('pipRecordBtn');
     const stopBtn = pd.getElementById('pipStopBtn');
@@ -305,4 +426,3 @@ function updatePiPButtonState(active) {
     btn.classList.toggle('active', active);
     btn.title = active ? 'Close pop-out overlay' : 'Pop-out overlay (always on top)';
 }
-

@@ -158,7 +158,6 @@ function addTranscriptSegment(text, source = 'mic', { startSeconds } = {}) {
 
     meetingData.transcript.push(seg);
     meetingData.fullTranscript += displayText + ' ';
-    pushOverlayCaption(displayText, seg.id);
     displaySegment(seg);
     if (source === 'meeting') {
         const echoes = MTLib.findEchoes(meetingData.transcript, seg);
@@ -169,6 +168,8 @@ function addTranscriptSegment(text, source = 'mic', { startSeconds } = {}) {
     const srcLang = seg.language || globalSrcLang;
     const translationProvider = appStorage.getItem('translation_provider') || 'google';
     const anthropicKey = appStorage.getItem('anthropic_api_key');
+    MTLib.safeCall(pushOverlayCaption, displayText, seg.id, { startSeconds: seg.startSeconds,
+        expectTranslation: MTLib.expectsTranslation(displayText, seg.language, globalSrcLang, tgtLang) });
 
     if (tgtLang !== 'none') {
         const segmentId = seg.id;
@@ -187,12 +188,15 @@ function addTranscriptSegment(text, source = 'mic', { startSeconds } = {}) {
                     if (result) {
                         span.textContent = result + ' ';
                         seg.translated = result;
-                        updateOverlayTranslation(segmentId, result);
+                        MTLib.safeCall(updateOverlayTranslation, segmentId, result);
+                    } else {
+                        MTLib.safeCall(updateOverlayTranslation, segmentId, null);
                     }
                 }
             }).catch(() => {
                 const span = document.getElementById('seg-' + segmentId);
                 if (span) span.classList.remove('seg-pending');
+                MTLib.safeCall(updateOverlayTranslation, segmentId, null);
             });
         } else {
             translateText(displayText, srcLang, tgtLang).then(tr => {
@@ -200,13 +204,15 @@ function addTranscriptSegment(text, source = 'mic', { startSeconds } = {}) {
                     seg.translated = tr;
                     const el = document.getElementById('trans-' + segmentId);
                     if (el && document.contains(el)) updateSegmentTranslation(segmentId, tr);
-                    updateOverlayTranslation(segmentId, tr);
+                    MTLib.safeCall(updateOverlayTranslation, segmentId, tr);
                 } else {
+                    MTLib.safeCall(updateOverlayTranslation, segmentId, null);
                     const el = document.getElementById('trans-' + segmentId);
                     if (el) el.style.display = 'none';
                 }
             }).catch(err => {
                 console.debug('[Translation] error for seg', segmentId, err);
+                MTLib.safeCall(updateOverlayTranslation, segmentId, null);
                 const el = document.getElementById('trans-' + segmentId);
                 if (el) el.style.display = 'none';
             });
@@ -219,6 +225,7 @@ function addTranscriptSegment(text, source = 'mic', { startSeconds } = {}) {
     if (interimElement) { interimElement.remove(); interimElement = null; }
     lastInterimTranslation = '';
     clearTimeout(interimTranslateTimer);
+    MTLib.safeCall(setOverlayInterim, '');
     scheduleDraftSave();
 }
 
@@ -229,6 +236,7 @@ function clearInterimDisplay() {
     if (interimElement) { interimElement.remove(); interimElement = null; }
     lastInterimTranslation = '';
     clearTimeout(interimTranslateTimer);
+    MTLib.safeCall(setOverlayInterim, '');
 }
 
 function displaySegment(seg) {
@@ -321,7 +329,7 @@ function removeTranscriptSegments(ids) {
         // Drop a paragraph left empty, unless new text is still being appended to it.
         if (para && para !== _currentParaGroup && !para.querySelector('.final-span')) para.remove();
     }
-    removeOverlayCaptions(ids);
+    MTLib.safeCall(removeOverlayCaptions, ids);
     meetingData.fullTranscript = MTLib.rebuildFullTranscript(meetingData.transcript);
     scheduleDraftSave();
     return removed;
@@ -371,6 +379,7 @@ function updateInterimTranscript(text) {
         _currentParaText.appendChild(_interimSpan);
     }
     _interimSpan.textContent = text;
+    MTLib.safeCall(setOverlayInterim, text);
 
     const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
     if (atBottom) container.scrollTop = container.scrollHeight;
@@ -437,6 +446,7 @@ function clearLiveTranscript() {
     _interimSpan = null;
     _lastSegmentEndedAt = 0;
     _currentParaLang = null;
+    MTLib.safeCall(resetOverlayCaptions);
 }
 
 function setTranscriptDisplayMode(mode) {
