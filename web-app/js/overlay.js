@@ -90,6 +90,7 @@ function pushOverlayCaption(text, segId, { startSeconds, expectTranslation = fal
     if (item.pending) {
         setTimeout(() => MTLib.safeCall(refreshPipLine, item), PIP_STALE_MS + 100);
     }
+    MTLib.safeCall(olLine, item);
     if (!pipIsOpen()) return;
     pipCaptionEl.insertBefore(renderPipLine(item), pipInterimEl);
     trimPipDom();
@@ -109,6 +110,7 @@ function updateOverlayTranslation(segId, translated) {
     if (!item) return;   // the line was removed
     item.translated = translated || null;
     item.pending = false;
+    MTLib.safeCall(olTranslation, segId, item.translated);
     refreshPipLine(item);
 }
 
@@ -122,6 +124,7 @@ function removeOverlayCaptions(segIds) {
         pipEls.get(id)?.remove();
         pipEls.delete(id);
     }
+    MTLib.safeCall(olRemove, [...drop]);
     if (pipIsOpen()) syncPipNotes();
 }
 
@@ -133,6 +136,7 @@ function resetOverlayCaptions() {
     pipFollow = true;
     pipWarn.groqUntil = 0;
     setOverlayInterim('');
+    MTLib.safeCall(olReset);
     if (pipIsOpen()) {
         pipEls.forEach(el => el.remove());
         pipEls.clear();
@@ -144,6 +148,7 @@ function resetOverlayCaptions() {
 
 function setOverlayInterim(text) {
     pipInterim = text || '';
+    MTLib.safeCall(olInterim, pipInterim);
     if (!pipIsOpen() || pipInterimQueued) return;
     pipInterimQueued = true;   // at most one paint per frame
     pipWindow.requestAnimationFrame(() => {
@@ -163,22 +168,29 @@ function paintPipInterim() {
 function noteOverlayMic(status) {
     const mic = (status === 'lost' || status === 'reconnecting') ? status : null;
     if (mic !== pipWarn.mic) { pipWarn.mic = mic; pipWarn.micSince = mic ? Date.now() : 0; }
+    MTLib.safeCall(olStatus);
     renderPipWarning();
 }
 
 function noteOverlayGroqWait(ms) {
     pipWarn.groqUntil = ms > 0 ? Date.now() + Math.max(ms, 4000) : 0;
+    MTLib.safeCall(olStatus);
     renderPipWarning();
+}
+
+// The warning to show right now ('' for none). Also used by the see-through overlay.
+function pipWarningText(now) {
+    const kind = MTLib.pickPipWarning(pipWarn, now);
+    if (kind === 'mic') return t('pipMicLost');
+    if (kind === 'groq') return t('pipGroqWait').replace('{wait}', fmtWait(pipWarn.groqUntil - now));
+    if (kind === 'reconnect') return t('pipReconnecting');
+    return '';
 }
 
 function renderPipWarning() {
     if (!pipIsOpen()) return;
     const now = Date.now();
-    const kind = MTLib.pickPipWarning(pipWarn, now);
-    let text = '';
-    if (kind === 'mic') text = t('pipMicLost');
-    else if (kind === 'groq') text = t('pipGroqWait').replace('{wait}', fmtWait(pipWarn.groqUntil - now));
-    else if (kind === 'reconnect') text = t('pipReconnecting');
+    const text = pipWarningText(now);
     // role=status: only write on change, or a screen reader repeats it every second.
     if (pipWarnEl.textContent !== text) pipWarnEl.textContent = text;
     pipWarnEl.hidden = !text;
@@ -338,13 +350,26 @@ function wirePipHover(win) {
     paint();
 }
 
+let pipOpening = false;
 async function openDocumentPiP() {
-    if (!('documentPictureInPicture' in window)) {
-        showToast('Pop-out overlay requires Chrome or Edge 114+', 'warning');
-        return;
-    }
     if (pipWindow && !pipWindow.closed) {
         pipWindow.close();
+        return;
+    }
+    if (pipOpening) return;
+    pipOpening = true;
+    try { await openCaptionWindow(); } finally { pipOpening = false; }
+}
+
+async function openCaptionWindow() {
+    // The see-through overlay, when it is there, replaces the pop-out: ask before opening, so the
+    // pop-out never flashes up first. The check is short enough to keep the click's permission.
+    if (typeof olTakeOver === 'function' && await olTakeOver()) {
+        showToast(t('overlayPipHidden'), 'info');
+        return;
+    }
+    if (!('documentPictureInPicture' in window)) {
+        showToast('Pop-out overlay requires Chrome or Edge 114+', 'warning');
         return;
     }
     try {
@@ -390,6 +415,7 @@ async function openDocumentPiP() {
 function updatePiPControls() {
     if (appState !== 'recording') MTLib.safeCall(setOverlayInterim, '');
     if (appState === 'idle' || appState === 'done' || appState === 'processing') pipWarn.groqUntil = 0;
+    MTLib.safeCall(olStatus);
     if (!pipWindow || pipWindow.closed) return;
     MTLib.safeCall(renderPipWarning);
     const pd = pipWindow.document;
@@ -421,6 +447,8 @@ function updatePiPControls() {
 }
 
 function updatePiPButtonState(active) {
+    const lost = document.getElementById('overlayLostChip');
+    if (active && lost) lost.style.display = 'none';
     const btn = document.getElementById('pipToggleBtn');
     if (!btn) return;
     btn.classList.toggle('active', active);

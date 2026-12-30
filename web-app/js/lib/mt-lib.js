@@ -705,6 +705,88 @@
         return null;
     }
 
+    // ---- See-through caption overlay (helper on ws://127.0.0.1:8767) ----
+    const OVERLAY_TEXT_MAX = 2000, OVERLAY_WARN_MAX = 200, OVERLAY_BACKLOG = 200, OVERLAY_INTERIM_MS = 200;
+    const OVERLAY_STATES = ['idle', 'recording', 'paused', 'stopping', 'processing', 'done'];
+    const OVERLAY_BACKOFF = [30000, 60000, 120000, 300000];
+
+    // Truncate without leaving half of a surrogate pair.
+    function clipText(s, max) {
+        s = String(s ?? '');
+        if (s.length <= max) return s;
+        return s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+    }
+
+    function overlayLineMsg(item, now = Date.now(), staleMs = 30000) {
+        const { segId, original, translated, pending, pendingSince, startSeconds } = item || {};
+        if (!Number.isSafeInteger(segId) || segId < 0 || !original) return null;
+        return {
+            type: 'line', id: segId, text: clipText(original, OVERLAY_TEXT_MAX),
+            tr: translated ? clipText(translated, OVERLAY_TEXT_MAX) : null,
+            pending: !!pending && !translated && now - pendingSince < staleMs,
+            t: Number.isFinite(startSeconds) && startSeconds >= 0 ? startSeconds : null,
+        };
+    }
+
+    function overlayStatusMsg(state, elapsed, warnText) {
+        return {
+            type: 'status', state: OVERLAY_STATES.includes(state) ? state : 'idle',
+            elapsed: Number.isFinite(elapsed) && elapsed > 0 ? Math.floor(elapsed) : 0,
+            warn: clipText(warnText, OVERLAY_WARN_MAX),
+        };
+    }
+
+    // Anything the helper did not promise to send gives null.
+    function parseOverlayHelperMsg(raw) {
+        if (typeof raw !== 'string' || raw.length > 1000) return null;
+        let m;
+        try { m = JSON.parse(raw); } catch { return null; }
+        if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+        if (m.type === 'hello' && m.app === 'mt-overlay' && m.v === 1) {
+            return { type: 'hello', locked: m.locked === true, autostart: m.autostart === true,
+                build: Number.isSafeInteger(m.build) && m.build >= 0 ? m.build : 0 };
+        }
+        if (m.type === 'autostart' && typeof m.on === 'boolean') return { type: 'autostart', on: m.on };
+        if (m.type === 'cmd' && (m.cmd === 'pause' || m.cmd === 'bookmark')) return { type: 'cmd', cmd: m.cmd };
+        if (m.type === 'locked' && typeof m.locked === 'boolean') return { type: 'locked', locked: m.locked };
+        if (m.type === 'bye') return { type: 'bye' };
+        if (m.type === 'error' && m.reason === 'busy') return { type: 'error', reason: 'busy' };
+        return null;
+    }
+
+    // The helper build this app expects (HELPER_BUILD in overlay_protocol.py).
+    const OVERLAY_HELPER_BUILD = 1;
+    function overlayHelperOutdated(build) { return !(build >= OVERLAY_HELPER_BUILD); }
+
+    // The setup guide's ticks: 'todo' | 'active' | 'done' | 'blocked'. Step 4 is optional.
+    function overlaySetupSteps({ helper, permission, connected, testSeen, autostart } = {}) {
+        const s = {};
+        s.helper = helper === 'outdated' ? 'blocked' : helper === 'present' || connected ? 'done' : 'active';
+        s.allow = connected || (permission === 'granted' && helper === 'present') ? 'done'
+            : permission === 'denied' ? 'blocked' : s.helper === 'done' ? 'active' : 'todo';
+        s.test = testSeen ? 'done' : connected ? 'active' : 'todo';
+        s.startup = autostart === true ? 'done' : s.test === 'done' ? 'active' : 'todo';
+        const active = ['helper', 'allow', 'test', 'startup'].find(k => s[k] !== 'done') || null;
+        const allDone = s.helper === 'done' && s.allow === 'done' && s.test === 'done';
+        return { ...s, active, allDone };
+    }
+
+    // On page load: connect by itself only if Chrome already allows it (no prompt possible).
+    function overlayLoadPlan(permission, isWindows, hadConnected) {
+        const connect = permission === 'granted' && !!isWindows;
+        return { connect, retry: connect && !!hadConnected };
+    }
+
+    function overlayBackoffMs(attempt) {
+        return OVERLAY_BACKOFF[Math.min(Math.max(attempt | 0, 0), OVERLAY_BACKOFF.length - 1)];
+    }
+
+    function interimDue(lastSentAt, now) { return now - lastSentAt >= OVERLAY_INTERIM_MS; }
+
+    function overlayBacklog(items, now = Date.now()) {
+        return items.slice(-OVERLAY_BACKLOG).map(i => overlayLineMsg(i, now)).filter(Boolean);
+    }
+
     // A caption error must never stop a transcript segment or mark its audio chunk failed.
     function safeCall(fn, ...args) {
         try { return fn(...args); }
@@ -712,6 +794,8 @@
     }
 
     const api = { PIP_SIZES, PIP_DEFAULTS, loadPipSettings, savePipSettings, stepPipSize, expectsTranslation, formatPipLine, isNearBottom, pickPipWarning, safeCall,
+        overlayLineMsg, overlayStatusMsg, parseOverlayHelperMsg, overlayLoadPlan, overlayBackoffMs, interimDue, overlayBacklog,
+        OVERLAY_HELPER_BUILD, overlayHelperOutdated, overlaySetupSteps,
         estimateTokens, buildWhisperPrompt, bumpUseCounts, parseNotesLines, mergeEnhancements, notesHash, enhanceState, notesMarkdown, renderNotes, nearestSegmentId, chunkByLines, enhanceTranscript,
         monthKey, libraryFileName, parseMonthBlocks, buildMonthMarkdown,
         localDateStr, localDateTimeStr, parseActionItem, buildMeetingMarkdown, buildAskAiPack, meetingHasContent, safeHttpsUrl, ASK_AI_INSTRUCTION,

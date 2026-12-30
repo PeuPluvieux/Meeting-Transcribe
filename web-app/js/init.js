@@ -33,6 +33,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     setTimeout(resumeCleanPasses, 10000); // finish clean passes a reload interrupted
     initSpeakers();
     initNotes();
+    if (typeof initOverlayLink === 'function') initOverlayLink(); // only shows the button; never connects
     setAppState('idle');
     checkDraftRecovery();
     // Must be served via http(s):// — Web Speech API is blocked on file://

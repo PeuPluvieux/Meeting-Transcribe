@@ -1539,6 +1539,25 @@ body { line-height: 1.6; letter-spacing: -0.01em; }
 .lib-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
 .lib-folder { flex: 1 1 100%; font-size: 13px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ==================== SEE-THROUGH OVERLAY (v9.15) ==================== */
+.overlay-chip { background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); font-size: 12px; white-space: nowrap; gap: 6px; }
+.overlay-chip.connected::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--success, #22c55e); }
+.ol-intro { font-size: .875rem; color: var(--text-secondary); margin-bottom: 14px; }
+.ol-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.ol-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; font-size: .875rem; }
+.ol-steps b { display: block; margin-bottom: 4px; }
+.ol-steps p { color: var(--text-secondary); margin: 0 0 8px; }
+.ol-steps p.ol-note, .ol-note { font-size: .78rem; color: var(--text-muted); margin: 8px 0 0; }
+.ol-tick { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+.ol-active .ol-tick { border-color: var(--primary); }
+.ol-done .ol-tick { border-color: var(--success, #22c55e); background: var(--success, #22c55e); color: #fff; }
+.ol-blocked .ol-tick { border-color: var(--warning, #f59e0b); background: var(--warning, #f59e0b); color: #111; }
+.ol-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.ol-status { font-size: .85rem; font-weight: 600; margin-top: 14px; }
+.ol-status:empty { display: none; }
+/* The helper is Windows desktop only; !important beats the inline style the script sets. */
+@media (max-width: 640px) { .overlay-chip { display: none !important; } }
+
 /* ==================== MY NOTES (v9.15) ==================== */
 .live-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
 .live-col { min-width: 0; }

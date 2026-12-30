@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="AI-powered meeting transcription and summarization. Real-time mic transcription, system audio capture, multilingual translation, and smart summaries.">
     <title>Meeting Notes AI</title>
-    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.6">
+    <link rel="stylesheet" href="styles.css?v=9.15.0-dev.8">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -95,6 +95,10 @@
                 <button class="btn btn-ghost header-btn header-btn-icon" id="pipToggleBtn" onclick="openDocumentPiP()" title="Pop-out captions (always on top)">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:18px;height:18px"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
                 </button>
+                <button class="btn btn-small overlay-chip" id="overlayLinkBtn" style="display:none" onclick="toggleOverlayLink()">Connect overlay</button>
+                <button class="btn btn-small overlay-chip" id="overlaySetupLink" style="display:none" onclick="openOverlaySetup()" title="Set up see-through captions" aria-label="Set up see-through captions">?</button>
+                <button class="btn btn-small overlay-chip" id="overlayUnlockBtn" style="display:none" onclick="unlockOverlay()">Unlock overlay</button>
+                <button class="btn btn-small library-chip overlay-chip" id="overlayLostChip" style="display:none" onclick="reopenPipAfterOverlay()">Overlay closed: click to reopen the pop-out</button>
                 <button class="btn btn-ghost header-btn" onclick="toggleUiLanguage()" id="langToggleBtn" title="Toggle UI language / 切換介面語言" style="font-size:11px;font-weight:600;letter-spacing:0.03em;padding:4px 7px;">EN</button>
                 <button class="btn btn-ghost header-btn header-btn-icon dark-toggle-btn" onclick="toggleDarkMode()" id="darkToggleBtn" title="Toggle dark mode">🌙</button>
                 <button class="btn btn-ghost header-btn header-btn-icon" onclick="toggleSettings()" title="Settings">
@@ -611,6 +615,50 @@
 
     <!-- ========== MODALS ========== -->
 
+    <!-- See-through captions: guided setup -->
+    <div class="modal-overlay" id="overlaySetupModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="olSetupTitle">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="olSetupTitle" data-k="olSetupTitle">Set up see-through captions</h3>
+                <button class="modal-close" onclick="closeOverlaySetup()" aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="ol-intro" data-k="olSetupIntro"></p>
+                <ol class="ol-steps" id="olSetupSteps" aria-live="polite">
+                    <li data-step="helper"><span class="ol-tick" aria-hidden="true"></span><div>
+                        <b data-k="olStepHelper"></b><p data-k="olStepHelperHelp"></p>
+                        <a class="btn btn-primary btn-small" id="olSetupDownload" href="overlay/setup_overlay.cmd" download="MeetingTranscribe-captions-setup.cmd" data-k="olDownload">Download setup</a>
+                        <p class="ol-note" data-k="olStepHelperWarn"></p>
+                    </div></li>
+                    <li data-step="allow"><span class="ol-tick" aria-hidden="true"></span><div>
+                        <b data-k="olStepAllow"></b><p data-k="olStepAllowHelp"></p>
+                        <button class="btn btn-secondary btn-small" id="olSetupConnect" onclick="connectOverlay()" data-k="olConnectNow">Connect now</button>
+                    </div></li>
+                    <li data-step="test"><span class="ol-tick" aria-hidden="true"></span><div>
+                        <b data-k="olStepTest"></b>
+                        <button class="btn btn-secondary btn-small" id="olSetupTestBtn" onclick="olSetupSendTest()" data-k="olTestBtn">Send test caption</button>
+                        <p class="ol-note" id="olSetupTestBusy" data-k="olTestBusy" style="display:none"></p>
+                        <div class="ol-row" id="olSetupSeeRow" style="display:none">
+                            <button class="btn btn-secondary btn-small" id="olSetupSeeIt" onclick="olSetupSaw(true)" data-k="olSeeIt">I see it</button>
+                            <button class="btn btn-ghost btn-small" id="olSetupNotSeen" onclick="olSetupSaw(false)" data-k="olNotSeen">I don't see it</button>
+                        </div>
+                        <p class="ol-note" id="olSetupTestHelp" data-k="olTestHelp" style="display:none"></p>
+                    </div></li>
+                    <li data-step="startup"><span class="ol-tick" aria-hidden="true"></span><div>
+                        <b data-k="olStepStartup"></b>
+                        <label class="ol-row"><input type="checkbox" id="olSetupStartup" onchange="olSetupSetStartup(this.checked)" disabled> <span data-k="olStartupLabel"></span></label>
+                    </div></li>
+                </ol>
+                <p class="ol-status" id="olSetupStatus" role="status"></p>
+                <p class="ol-note" id="olSetupRemoveText" data-k="olRemoveHelp" style="display:none"></p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" id="olSetupRemove" onclick="toggleOverlayRemoveHelp()" data-k="olRemove">How to remove</button>
+                <button class="btn btn-primary" id="olSetupDone" onclick="closeOverlaySetup()" data-k="olDone">Close</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Follow-Up Email Modal -->
     <div class="modal-overlay" id="emailModal" style="display:none;">
         <div class="modal-content modal-large">
@@ -709,34 +757,36 @@
     </div>
     </main>
 
-    <script src="js/lib/zh-fold.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/lib/mt-lib.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/lib/quota-lib.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/lib/audio-lib.js?v=9.15.0-dev.6" defer></script>
+    <script src="js/lib/zh-fold.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/lib/mt-lib.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/lib/quota-lib.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/lib/audio-lib.js?v=9.15.0-dev.8" defer></script>
     <!-- Classic scripts, one shared global scope; ORDER MATTERS (tests/load-order.test.js). -->
-    <script src="js/core.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/scheduler.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/i18n-prompts.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/capture.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/local-whisper.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/meeting-audio.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/audio-store.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/db.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/ai-library.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/translate.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/recording.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/summary.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/results.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/notes.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/settings.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/overlay.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/exports.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/ui-helpers.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/knowledge.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/speakers-editing.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/history.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/chunk-queue.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/clean-pass.js?v=9.15.0-dev.6" defer></script>
-    <script src="js/init.js?v=9.15.0-dev.6" defer></script>
+    <script src="js/core.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/scheduler.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/i18n-prompts.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/capture.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/local-whisper.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/meeting-audio.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/audio-store.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/db.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/ai-library.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/translate.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/recording.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/summary.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/results.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/notes.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/settings.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/overlay.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/overlay-link.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/overlay-setup.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/exports.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/ui-helpers.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/knowledge.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/speakers-editing.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/history.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/chunk-queue.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/clean-pass.js?v=9.15.0-dev.8" defer></script>
+    <script src="js/init.js?v=9.15.0-dev.8" defer></script>
 </body>
 </html>

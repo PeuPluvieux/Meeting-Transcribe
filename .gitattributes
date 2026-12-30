@@ -1,0 +1,6 @@
+# Batch files must be CRLF for cmd.exe. The helper files are pinned by hash in setup_overlay.cmd,
+# so Pages must serve exactly the LF bytes.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+web-app/overlay/*.py text eol=lf
+web-app/overlay/*.txt text eol=lf

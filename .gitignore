@@ -15,3 +15,6 @@ tasks/
 # Test audio — real meeting recordings must never be committed
 tests/fixtures/*.wav
 !tests/fixtures/synthetic-*.wav
+
+# Python bytecode (web-app/ is published)
+__pycache__/
